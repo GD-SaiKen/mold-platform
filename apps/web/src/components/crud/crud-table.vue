@@ -17,13 +17,13 @@
     <ElTableColumn v-for="column in columns" :key="column.prop" :prop="column.prop"
       :label="column.label" :min-width="column.minWidth">
       <template #default="{ row }">
-        <slot :name="'col-' + column.prop" :row="row">
+        <slot v-if="row?.id" :name="'col-' + column.prop" :row="row">
           {{ display(row, column) }}
         </slot>
       </template>
     </ElTableColumn>
     <ElTableColumn v-if="$slots.actions" label="操作" min-width="132">
-      <template #default="{ row }"><slot name="actions" :row="row" /></template>
+      <template #default="{ row }"><slot v-if="row?.id" name="actions" :row="row" /></template>
     </ElTableColumn>
   </ElTable>
 </template>

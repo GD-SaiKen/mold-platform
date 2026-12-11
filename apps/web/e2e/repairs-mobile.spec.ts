@@ -1,0 +1,45 @@
+import { randomUUID } from 'node:crypto'
+import { expect, test } from '@playwright/test'
+import { expectWrite, signIn } from './fixtures'
+
+for (const verdict of ['OK', 'NG']) test('reports, claims and completes a phone repair with ' + verdict, async ({ page, context }) => {
+  const moldNo = 'PHONE-' + randomUUID().slice(0, 8)
+  await page.goto('/repair.html')
+  await signIn(page, 'e2e-reporter')
+  await page.getByRole('button', { name: '新增报修' }).click()
+  await page.getByLabel('问题描述', { exact: true }).fill('手机报修验收')
+  await page.getByRole('button', { name: '提交报修' }).click()
+  await expect(page.getByText('请填写实际模号')).toBeVisible()
+  await page.getByLabel('实际模号', { exact: true }).fill(moldNo)
+  const order = await expectWrite(page, /\/api\/repairs$/, () => page.getByRole('button', { name: '提交报修' }).click())
+  const path = '/repairs/' + order.id
+  await expect(page).toHaveURL(new RegExp(path + '$'))
+  await context.clearCookies()
+  await page.goto(path)
+  await signIn(page, 'e2e-team')
+  await expectWrite(page, /\/claim$/, () => page.getByRole('button', { name: '接单', exact: true }).click())
+  await expect(page.getByText('已接单', { exact: true })).toBeVisible()
+  await page.getByLabel('首次回复日', { exact: true }).fill(order.openDate)
+  await page.getByLabel('到车间日期', { exact: true }).fill(order.openDate)
+  await expectWrite(page, /\/api\/repairs\/[^/]+$/, () => page.getByRole('button', { name: '保存维修单' }).click())
+  await expect(page.getByText('待试模', { exact: true })).toBeVisible()
+  await context.clearCookies()
+  await page.goto(path)
+  await signIn(page, 'e2e-reporter')
+  await page.getByLabel('试模日期', { exact: true }).fill(order.openDate)
+  await expectWrite(page, /\/api\/repairs\/[^/]+$/, () => page.getByRole('button', { name: '保存维修单' }).click())
+  await expect(page.getByText('待确认', { exact: true })).toBeVisible()
+  await page.getByLabel('确认日期', { exact: true }).fill(order.openDate)
+  await page.getByRole('combobox', { name: '判定', exact: true }).press('ArrowDown')
+  await page.getByRole('option', { name: verdict, exact: true }).click()
+  await expectWrite(page, /\/api\/repairs\/[^/]+$/, () => page.getByRole('button', { name: '保存维修单' }).click())
+  await expect(page.getByText(verdict === 'OK' ? '已结案' : '待返修', { exact: true })).toBeVisible()
+  if (verdict === 'NG') {
+    await context.clearCookies()
+    await page.goto(path)
+    await signIn(page, 'e2e-team')
+    const replacement = await expectWrite(page, /\/rework$/, () => page.getByRole('button', { name: '发起返修' }).click())
+    expect(replacement.moldNo).toBe(moldNo)
+    await expect(page.getByRole('link', { name: '原单 ' + order.no })).toBeVisible()
+  }
+})
