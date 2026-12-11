@@ -7,6 +7,7 @@ export const currentUserSelect = {
   id: true,
   username: true,
   displayName: true,
+  roles: true,
   mustChangePassword: true,
   admin: true,
   canCreateMolds: true,
@@ -30,6 +31,7 @@ export function mapCurrentUser(user: UserRecord): CurrentUserVo {
     id: user.id,
     username: user.username,
     displayName: user.displayName,
+    roles: user.roles,
     mustChangePassword: user.mustChangePassword,
     permissions: {
       admin: user.admin,

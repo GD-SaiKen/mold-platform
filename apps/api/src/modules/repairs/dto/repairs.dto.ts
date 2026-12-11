@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional, OmitType, PartialType } from '@nestjs/swagger'
-import { IsIn, IsInt, IsOptional, IsString, MaxLength, Min, MinLength, ValidateIf } from 'class-validator'
+import { Transform } from 'class-transformer'
+import { ArrayMaxSize, IsArray, IsIn, IsInt, IsOptional, IsString, MaxLength, Min, MinLength, ValidateIf } from 'class-validator'
 import { PaginationDto } from '@/common/http/pagination.dto'
 import { ValidBusinessDate } from '@/common/time/date-field'
 import { abnormalTypes, repairPriorities, repairStatuses, type RepairStatus } from '../repair-status'
@@ -9,8 +10,13 @@ export const repairScopes = ['all', 'mine', 'open', 'overdue'] as const
 export class RepairQueryDto extends PaginationDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(150) q?: string
   @ApiPropertyOptional({ enum: repairStatuses }) @IsOptional() @IsIn(repairStatuses) status?: RepairStatus
+  @ApiPropertyOptional({ example: '待接单,已接单,维修中' })
+  @Transform(({ value }) => typeof value === 'string' ? value.split(',') : value)
+  @IsOptional() @IsArray() @ArrayMaxSize(repairStatuses.length) @IsIn(repairStatuses, { each: true })
+  statuses?: RepairStatus[]
   @ApiPropertyOptional({ enum: abnormalTypes }) @IsOptional() @IsIn(abnormalTypes) abnormalType?: string
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(128) repairerId?: string
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(150) repairerName?: string
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(150) moldNo?: string
   @ApiPropertyOptional() @IsOptional() @ValidBusinessDate() from?: string
   @ApiPropertyOptional() @IsOptional() @ValidBusinessDate() to?: string
@@ -33,6 +39,12 @@ export class CreateRepairDto {
   @ApiPropertyOptional({ type: String, nullable: true }) @IsOptional() @ValidBusinessDate() reqDate?: string | null
   @ApiPropertyOptional({ type: String, nullable: true }) @IsOptional() @IsString() @MinLength(1) @MaxLength(128) repairerId?: string | null
   @ApiPropertyOptional({ type: String, nullable: true }) @IsOptional() @IsString() @MinLength(1) @MaxLength(128) confirmerId?: string | null
+}
+
+export class CreateUnidentifiedRepairDto extends OmitType(CreateRepairDto, ['moldNo', 'confirmerId'] as const) {
+  @ApiPropertyOptional()
+  @ValidateIf((_, value) => value !== undefined) @IsString() @MaxLength(4000)
+  remark?: string
 }
 
 export class PatchRepairDto extends PartialType(OmitType(CreateRepairDto, ['moldNo'] as const), { skipNullProperties: false }) {

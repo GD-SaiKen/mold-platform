@@ -21,6 +21,7 @@ export class MoldStageVo {
   @ApiProperty({ type: String, nullable: true }) updatedBy!: string | null
   @ApiProperty({ type: String, nullable: true }) reportedAt!: string | null
   @ApiProperty({ enum: stageFields, isArray: true }) writableFields!: string[]
+  @ApiProperty() invalidPlan!: boolean
 }
 
 export class MoldSummaryVo {
@@ -41,6 +42,7 @@ export class MoldSummaryVo {
 export class MoldDetailVo extends MoldSummaryVo {
   @ApiProperty() material!: string
   @ApiProperty() remark!: string
+  @ApiProperty({ type: [String] }) products!: string[]
   @ApiProperty({ type: [MoldStageVo] }) stages!: MoldStageVo[]
 }
 
@@ -49,4 +51,8 @@ export class MoldListVo {
   @ApiProperty() total!: number
   @ApiProperty() page!: number
   @ApiProperty() pageSize!: number
+}
+
+export class MoldBoardPageVo extends MoldListVo {
+  @ApiProperty({ type: [MoldDetailVo] }) declare list: MoldDetailVo[]
 }

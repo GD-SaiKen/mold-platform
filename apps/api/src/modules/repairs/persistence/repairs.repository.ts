@@ -19,11 +19,12 @@ export class RepairsRepository {
       include: relations,
       where: {
         delFlag: 0, abnormalType: query.abnormalType, repairerId: query.repairerId, moldNo: query.moldNo,
+        repairerName: query.repairerName === '未派单' ? '' : query.repairerName,
         openDate: query.from || query.to ? {
           gte: query.from ? dateValue(query.from)! : undefined, lte: query.to ? dateValue(query.to)! : undefined,
         } : undefined,
         OR: match ? [{ no: match }, { moldNo: match }, { partNo: match }, { partName: match },
-          { defect: match }, { reporterName: match }, { repairerName: match }, { confirmerName: match }] : undefined,
+          { defect: match }, { remark: match }, { reporterName: match }, { repairerName: match }, { confirmerName: match }] : undefined,
       },
     })
   }

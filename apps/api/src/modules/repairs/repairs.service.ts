@@ -6,7 +6,7 @@ import type { Prisma, RepairOrder } from '@/generated/prisma/client'
 import { AuditService } from '@/modules/audit/audit.service'
 import type { CurrentUserVo } from '@/modules/auth/vo/current-user.vo'
 import { UsersService } from '@/modules/users/users.service'
-import type { CreateRepairDto, PatchRepairDto, RepairQueryDto } from './dto/repairs.dto'
+import type { CreateRepairDto, CreateUnidentifiedRepairDto, PatchRepairDto, RepairQueryDto } from './dto/repairs.dto'
 import { RepairsRepository, type RepairRecord } from './persistence/repairs.repository'
 import { repairCapabilities } from './repair-permissions'
 import { repairDetail, repairSummary } from './repair-projection'
@@ -31,6 +31,7 @@ export class RepairsService {
     const rows = (await this.repository.list(query)).filter((row) => {
       const capabilities = repairCapabilities(actor, row)
       if (query.status && capabilities.status !== query.status) return false
+      if (query.statuses && !query.statuses.includes(capabilities.status)) return false
       if (query.scope === 'open') return isRepairOpen(row)
       if (query.scope === 'overdue') return isRepairOverdue(row, today)
       if (query.scope === 'mine') return capabilities.canClaim || capabilities.canRework ||
@@ -42,7 +43,7 @@ export class RepairsService {
       (dateString(b.openDate) ?? '').localeCompare(dateString(a.openDate) ?? '') ||
       (a.orderSequence > b.orderSequence ? -1 : 1))
     const start = (query.page - 1) * query.pageSize
-    return { list: rows.slice(start, start + query.pageSize).map((row) => repairSummary(row, actor)),
+    return { list: rows.slice(start, start + query.pageSize).map((row) => repairSummary(row, actor, today)),
       total: rows.length, page: query.page, pageSize: query.pageSize }
   }
 
@@ -53,21 +54,32 @@ export class RepairsService {
   }
 
   async create(actor: CurrentUserVo, input: CreateRepairDto) {
-    const { moldNo, partNo = '', partName = '', defect = '', reqDate, repairerId, confirmerId, ...fields } = input
-    if (!moldNo.trim()) throw new BadRequestException('实际模号必填')
-    requireRepairSubject(partNo, partName, defect)
-    if ((repairerId || confirmerId !== undefined) && !actor.permissions.admin && !actor.permissions.repairLeader) {
+    if (!input.moldNo.trim()) throw new BadRequestException('实际模号必填')
+    if ((input.repairerId || input.confirmerId !== undefined) && !actor.permissions.admin && !actor.permissions.repairLeader) {
       throw new ForbiddenException('没有派单权限')
     }
+    return this.createOrder(actor, input, { moldNo: input.moldNo.trim(), confirmerId: input.confirmerId === undefined ? actor.id : input.confirmerId })
+  }
+
+  createUnidentified(actor: CurrentUserVo, input: CreateUnidentifiedRepairDto) {
+    return this.createOrder(actor, input, { moldNo: null, confirmerId: null })
+  }
+
+  private async createOrder(actor: CurrentUserVo, input: CreateUnidentifiedRepairDto,
+    { moldNo, confirmerId }: { moldNo: string | null; confirmerId: string | null }) {
+    const { partNo = '', partName = '', defect = '', reqDate, repairerId, remark, abnormalType, priority } = input
+    requireRepairSubject(partNo, partName, defect)
     const today = businessDate(new Date())
     return this.prisma.$transaction(async (tx) => {
-      const accounts = await this.accountNames(tx, {
-        repairerId: repairerId ?? null, confirmerId: confirmerId === undefined ? actor.id : confirmerId,
-      })
+      if (moldNo === null && repairerId && !(await this.users.getActiveActor(repairerId, tx))?.permissions.repairTeam) {
+        throw new BadRequestException('请选择有效的模房维修人员')
+      }
+      const accounts = await this.accountNames(tx, { repairerId: repairerId ?? null, confirmerId })
+      const no = await this.repository.nextNumber(tx, today)
       const row = await tx.repairOrder.create({
         data: {
-          ...fields, ...accounts, no: await this.repository.nextNumber(tx, today),
-          moldNo: moldNo.trim(), partNo: partNo.trim(), partName: partName.trim(), defect: defect.trim(),
+          priority, abnormalType, remark: remark?.trim(), ...accounts, no,
+          moldNo: moldNo ?? no, partNo: partNo.trim(), partName: partName.trim(), defect: defect.trim(),
           openDate: dateValue(today), reqDate: dateValue(reqDate ?? null),
           reporterId: actor.id, reporterName: actor.displayName, createBy: actor.id, updateBy: actor.id,
         },

@@ -5,10 +5,11 @@ export class UserOptionVo {
   @ApiProperty() id!: string
   @ApiProperty() displayName!: string
   @ApiProperty({ type: [String] }) roles!: string[]
+  @ApiProperty() repairTeam!: boolean
 }
 
 export class UserPermissionRowVo extends CurrentUserVo {
-  @ApiProperty({ type: [String] }) roles!: string[]
+  @ApiProperty({ type: [String] }) declare roles: string[]
 }
 
 export class UserPermissionsPageVo {

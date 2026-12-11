@@ -6,7 +6,8 @@ import { CurrentUser } from '@/modules/auth/current-user'
 import { CurrentUserVo } from '@/modules/auth/vo/current-user.vo'
 import { CreateMoldDto, MoldQueryDto, PatchMoldDto, PatchStageDto, VersionDto } from './dto/molds.dto'
 import { MoldsService } from './molds.service'
-import { MoldDetailVo, MoldListVo } from './vo/molds.vo'
+import { stageDefinitions } from './stage-definitions'
+import { MoldBoardPageVo, MoldDetailVo, MoldListVo } from './vo/molds.vo'
 
 @ApiTags('新模进度')
 @ApiCookieAuth()
@@ -24,6 +25,17 @@ export class MoldsController {
   @ApiWrappedResponse(MoldDetailVo)
   create(@CurrentUser() actor: CurrentUserVo, @Body() input: CreateMoldDto) {
     return this.molds.create(actor, input)
+  }
+
+  @Get('board')
+  @ApiWrappedResponse(MoldBoardPageVo)
+  board(@CurrentUser() actor: CurrentUserVo, @Query() input: MoldQueryDto) {
+    return this.molds.board(actor, input)
+  }
+
+  @Get('stages')
+  stages() {
+    return stageDefinitions
   }
 
   @Get(':id')

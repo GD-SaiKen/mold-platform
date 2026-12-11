@@ -28,13 +28,28 @@ export class RepairReportsService {
     const trend = new Map(Array.from({ length: 14 }, (_, index) => [addDays(today, index - 13), 0]))
     const byStatus = new Map<string, number>(repairStatuses.map((status) => [status, 0]))
     const byType = new Map<string, number>()
-    for (const row of selected) {
+    const allStatus = new Map(byStatus)
+    const allTypes = new Map<string, number>()
+    const allTrend = new Map(trend)
+    for (const row of rows) {
       const status = deriveRepairStatus(row)
-      byStatus.set(status, byStatus.get(status)! + 1)
       const type = row.abnormalType || '待补'
+      allStatus.set(status, allStatus.get(status)! + 1)
+      allTypes.set(type, (allTypes.get(type) ?? 0) + 1)
+      if (row.openDate && allTrend.has(row.openDate)) allTrend.set(row.openDate, allTrend.get(row.openDate)! + 1)
+      if (!inRange(row.openDate, range)) continue
+      byStatus.set(status, byStatus.get(status)! + 1)
       byType.set(type, (byType.get(type) ?? 0) + 1)
       if (row.openDate && trend.has(row.openDate)) trend.set(row.openDate, trend.get(row.openDate)! + 1)
     }
+    const monthGroups = Map.groupBy(rows, (row) => row.openDate?.slice(0, 7))
+    const monthStart = new Date(month + '-01T00:00:00Z')
+    const byMonth = Array.from({ length: 6 }, (_, index) => {
+      const monthDate = new Date(monthStart)
+      monthDate.setUTCMonth(monthStart.getUTCMonth() + index - 5)
+      const key = monthDate.toISOString().slice(0, 7)
+      return { month: key, ...repairMetrics(monthGroups.get(key) ?? [], first, today) }
+    })
     const people = Map.groupBy(selected, (row) => row.repairerId ? 'id:' + row.repairerId : 'name:' + row.repairerName)
     const byRepairer = [...people].map(([id, orders]) => ({
       id, name: orders[0].repairerName || '未派单', ...repairMetrics(orders, first, today),
@@ -43,7 +58,10 @@ export class RepairReportsService {
       today, total: rows.length, periodOrders: selected.length, metrics: repairMetrics(selected, first, today),
       byStatus: Object.fromEntries(byStatus), byType: Object.fromEntries(byType), trend: Object.fromEntries(trend),
       closedThisMonth: rows.filter((row) => row.result === 'OK' && row.confirmDate?.startsWith(month)).length,
-      byRepairer,
+      byRepairer, byMonth,
+      allDistribution: {
+        byStatus: Object.fromEntries(allStatus), byType: Object.fromEntries(allTypes), trend: Object.fromEntries(allTrend),
+      },
     }
   }
 

@@ -14,6 +14,7 @@ export class CurrentUserVo {
   @ApiProperty() id!: string
   @ApiProperty() username!: string
   @ApiProperty() displayName!: string
+  @ApiProperty({ type: [String] }) roles?: string[]
   @ApiProperty() mustChangePassword!: boolean
   @ApiProperty({ type: UserPermissionsVo }) permissions!: UserPermissionsVo
 }

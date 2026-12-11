@@ -1,5 +1,5 @@
 export const moldRoles = ['开发', '模设计', '模编程', '模钳工'] as const
-export const moldStatuses = ['在制', '已完工', '已交付'] as const
+export const moldStatuses = ['在制', '已完工', '已交付', '封存', '报废'] as const
 export const stageFields = ['planDate', 'startDate', 'completeDate', 'progress'] as const
 export type StageField = typeof stageFields[number]
 

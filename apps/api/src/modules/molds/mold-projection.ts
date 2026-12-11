@@ -30,11 +30,13 @@ export function moldSummary(mold: MoldRecord, today: string): MoldSummaryVo {
 export function moldDetail(mold: MoldRecord, current: CurrentUserVo, today: string): MoldDetailVo {
   return {
     ...moldSummary(mold, today), material: mold.material, remark: mold.remark,
+    products: Array.isArray(mold.products) ? mold.products.filter((product): product is string => typeof product === 'string') : [],
     stages: mold.stages.map((stage) => ({
       id: stage.id, code: stage.code, name: stage.name, role: stage.role, progress: stage.progress,
       version: stage.version, planDate: dateString(stage.planDate), startDate: dateString(stage.startDate),
       completeDate: dateString(stage.completeDate), delayed: stageDelayed(stage, today),
       updatedBy: stage.updatedByName, reportedAt: stage.reportedAt?.toISOString() ?? null,
+      invalidPlan: !stage.planDate && !!(stage.legacyDateInfo && typeof stage.legacyDateInfo === 'object' && 'planDate' in stage.legacyDateInfo),
       writableFields: writableStageFields(current.permissions, stage),
     })),
   }

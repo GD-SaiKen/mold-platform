@@ -30,6 +30,11 @@ export class MoldsService {
     return { list: rows.map((mold) => moldSummary(mold, today)), total, page: query.page, pageSize: query.pageSize }
   }
 
+  async board(actor: CurrentUserVo, query: MoldQueryDto, today = businessDate(new Date())) {
+    const [rows, total] = await this.repository.list(query, actor.id)
+    return { list: rows.map((mold) => moldDetail(mold, actor, today)), total, page: query.page, pageSize: query.pageSize }
+  }
+
   async get(actor: CurrentUserVo, id: string, today = businessDate(new Date())) {
     const row = await this.repository.find(id)
     if (!row) throw new NotFoundException('模具不存在')
