@@ -1,0 +1,27 @@
+{
+  "users": [
+    {
+      "id": "legacy-person-test",
+      "username": "legacy-person-test",
+      "name": "合成账号",
+      "salt": "synthetic-salt",
+      "passwordHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "roles": ["模钳工"],
+      "repairTeam": true
+    }
+  ],
+  "molds": [],
+  "repairs": [
+    {
+      "id": "legacy-order-test",
+      "no": "Z2612-009",
+      "moldNo": "SYN-M01",
+      "openDate": "2026-12-10",
+      "repairer": "合成账号",
+      "reqDate": "2026-02-30",
+      "source": "合成工作表",
+      "log": [{ "at": "2026-12-10T09:00:00.000Z", "by": "合成账号", "field": "defect", "from": "", "to": "合成缺陷" }]
+    }
+  ],
+  "sessions": { "synthetic-invalid-session": { "userId": "legacy-person-test" } }
+}

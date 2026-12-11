@@ -73,6 +73,7 @@ model Mold {
   remark       String           @default("")
   status       String           @default("在制")
   products     Json?
+  customer     String?
   sourceSheet  String?          @map("source_sheet")
   delFlag      Int              @default(0) @map("del_flag")
   version      Int              @default(1)
@@ -177,4 +178,40 @@ model RepairMonthlySequence {
   value  Int
 
   @@map("repair_monthly_sequences")
+}
+
+model LegacyImportBatch {
+  digest      String          @id
+  asOf        DateTime        @db.Date @map("as_of")
+  importedAt  DateTime        @default(now()) @db.Timestamptz(3) @map("imported_at")
+  counts      Json
+  mappings    LegacyIdMap[]
+  anomalies   LegacyAnomaly[]
+
+  @@map("legacy_import_batches")
+}
+
+model LegacyIdMap {
+  digest      String
+  entity      String
+  sourceId    String @map("source_id")
+  targetId    String @map("target_id")
+  sourceOrder Int    @map("source_order")
+  batch       LegacyImportBatch @relation(fields: [digest], references: [digest], onDelete: Restrict)
+
+  @@id([digest, entity, sourceId])
+  @@index([entity, targetId])
+  @@map("legacy_id_maps")
+}
+
+model LegacyAnomaly {
+  digest   String
+  entity   String
+  sourceId String @map("source_id")
+  field    String
+  raw      Json
+  batch    LegacyImportBatch @relation(fields: [digest], references: [digest], onDelete: Restrict)
+
+  @@id([digest, entity, sourceId, field])
+  @@map("legacy_anomalies")
 }
