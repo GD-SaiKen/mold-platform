@@ -1,0 +1,52 @@
+import { createRouter, createWebHistory } from 'vue-router'
+import { useSession } from '@/stores/session'
+import { intendedRoute, routeAccess } from './access'
+
+declare module 'vue-router' {
+  interface RouteMeta {
+    title?: string
+    public?: boolean
+    admin?: boolean
+  }
+}
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes: [
+    { path: '/login', name: 'login', component: () => import('@/views/login/index.vue'), meta: { public: true, title: '登录' } },
+    {
+      path: '/change-password', name: 'change-password',
+      component: () => import('@/views/change-password/index.vue'), meta: { title: '修改密码' },
+    },
+    { path: '/index.html', redirect: '/molds' },
+    { path: '/repair.html', redirect: '/repairs' },
+    {
+      path: '/', component: () => import('@/layouts/default-layout/index.vue'), redirect: '/molds',
+      children: [
+        { path: 'molds', name: 'molds', component: () => import('@/views/molds/index.vue'), meta: { title: '新模台账' } },
+        { path: 'repairs', name: 'repairs', component: () => import('@/views/repairs/index.vue'), meta: { title: '维修台账' } },
+        {
+          path: 'users/permissions', name: 'permissions',
+          component: () => import('@/views/user-permissions/index.vue'), meta: { admin: true, title: '权限一览' },
+        },
+      ],
+    },
+    { path: '/:pathMatch(.*)*', redirect: '/molds' },
+  ],
+})
+
+router.beforeEach(async (target) => {
+  const session = useSession()
+  if (target.name === 'login') return true
+  try {
+    await session.restore()
+  } catch {
+    return { name: 'login', query: { next: intendedRoute(target.fullPath), connection: 'unavailable' } }
+  }
+  return routeAccess(target, session.user)
+})
+router.afterEach((target) => {
+  document.title = [target.meta.title, '模具进度与维修平台'].filter(Boolean).join(' · ')
+})
+
+export default router
