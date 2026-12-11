@@ -4,12 +4,12 @@ import { PrismaService } from '@/common/prisma/prisma.service'
 import { Prisma } from '@/generated/prisma/client'
 import type { MoldQueryDto } from '@/modules/molds/dto/molds.dto'
 
-const relations = {
+export const moldRelations = {
   stages: { orderBy: { position: 'asc' } },
   assignments: { include: { user: { select: { displayName: true } } } },
 } as const satisfies Prisma.MoldInclude
 
-export type MoldRecord = Prisma.MoldGetPayload<{ include: typeof relations }>
+export type MoldRecord = Prisma.MoldGetPayload<{ include: typeof moldRelations }>
 
 @Injectable()
 export class MoldsRepository {
@@ -25,14 +25,14 @@ export class MoldsRepository {
     }
     return this.prisma.$transaction([
       this.prisma.mold.findMany({
-        where, ...pagination(query), include: relations, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        where, ...pagination(query), include: moldRelations, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       }),
       this.prisma.mold.count({ where }),
     ], { isolationLevel: 'RepeatableRead' })
   }
 
   find(id: string, tx: Prisma.TransactionClient = this.prisma) {
-    return tx.mold.findFirst({ where: { id, delFlag: 0 }, include: relations })
+    return tx.mold.findFirst({ where: { id, delFlag: 0 }, include: moldRelations })
   }
 
   async lockActiveMold(tx: Prisma.TransactionClient, id: string): Promise<boolean> {

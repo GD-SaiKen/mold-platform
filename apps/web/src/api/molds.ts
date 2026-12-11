@@ -1,4 +1,4 @@
-import { request, type Page } from '@/utils/request'
+import { download, request, type Page } from '@/utils/request'
 import type { ListQuery } from '@/components/crud/list-query'
 
 export const moldRoles = ['开发', '模设计', '模编程', '模钳工']
@@ -81,4 +81,36 @@ export function updateStage(id: string, stageCode: string, patch: StagePatch) {
   return request<{ id: string; updated: true }>({
     url: moldUrl(id) + '/stages/' + encodeURIComponent(stageCode), method: 'PATCH', data: patch,
   })
+}
+
+export type AchievementDimension = 'month' | 'person' | 'personMonth' | 'stage'
+export interface AchievementFilter { year: number; month?: number }
+export interface AchievementCounts {
+  planned: number
+  onTime: number
+  late: number
+  unfinished: number
+  overdue: number
+  rate: number | null
+  completionRate: number | null
+}
+interface AchievementReport {
+  total: AchievementCounts
+  quality: { missingPlan: number; invalidPlan: number; completedWithoutPlan: number }
+  month: (AchievementCounts & { month: string })[]
+  person: (AchievementCounts & { personKey: string; person: string })[]
+  personMonth: (AchievementCounts & { personKey: string; person: string; month: string })[]
+  stage: (AchievementCounts & { stage: string; stageName: string })[]
+}
+
+export function getAchievement(params: AchievementFilter) {
+  return request<AchievementReport>({ url: molds + '/achievement', params })
+}
+
+export function downloadAchievement(filter: AchievementFilter, dimension: AchievementDimension) {
+  return download({ url: molds + '/achievement/export', params: { ...filter, dimension } })
+}
+
+export function downloadWeeklyReport() {
+  return download({ url: molds + '/weekly-report' })
 }

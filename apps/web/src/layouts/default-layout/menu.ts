@@ -1,5 +1,6 @@
 const entries = [
   { path: '/molds', label: '新模台账', section: '新模进度' },
+  { path: '/molds/achievement', label: '新模达成率', section: '新模进度' },
   { path: '/repairs', label: '维修台账', section: '旧模维修' },
   { path: '/users/permissions', label: '权限一览', section: '系统管理', admin: true },
 ]
