@@ -32,7 +32,7 @@ pnpm run build
 
 空库可通过环境变量 `BOOTSTRAP_ADMIN_PASSWORD` 注入临时使用的初始密码，然后运行 `pnpm --filter @mold-platform/api run bootstrap:admin --username <账号> --name <显示名>`。首次登录按页面提示改密。已有旧库的环境按 [旧库迁移步骤](deploy/README.md#旧库迁移与切换)导入账号。
 
-启动 `pnpm run dev` 后，浏览器打开 `http://localhost:5173`。Vite 将 `/api/` 转发至本机 3001 端口，Nest 开发环境的 OpenAPI 界面位于 `/api/docs`。开发 PostgreSQL 使用本机 55432 端口。
+启动 `pnpm run dev` 后，`http://localhost:5173/` 显示原版新模进度平台，`/repair.html` 显示原版维修台账。Vite 将 `/api/` 转发至本机 3001 端口，Nest 开发环境的 OpenAPI 界面位于 `/api/docs`。开发 PostgreSQL 使用本机 55432 端口。
 
 ## 5. 技术栈与架构
 

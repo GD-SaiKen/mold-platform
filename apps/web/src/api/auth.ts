@@ -13,6 +13,7 @@ export interface CurrentUser {
   id: string
   displayName: string
   username: string
+  roles?: string[]
   mustChangePassword: boolean
   permissions: UserPermissions
 }

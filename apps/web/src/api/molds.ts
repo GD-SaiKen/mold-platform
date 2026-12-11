@@ -2,7 +2,7 @@ import { download, request, type Page } from '@/utils/request'
 import type { ListQuery } from '@/components/crud/list-query'
 
 export const moldRoles = ['开发', '模设计', '模编程', '模钳工']
-export const moldStatuses = ['在制', '已完工', '已交付']
+export const moldStatuses = ['在制', '已完工', '已交付', '封存', '报废']
 export type StageField = 'planDate' | 'startDate' | 'completeDate' | 'progress'
 
 export interface MoldStage {
@@ -19,6 +19,7 @@ export interface MoldStage {
   updatedBy: string | null
   reportedAt: string | null
   writableFields: StageField[]
+  invalidPlan?: boolean
 }
 
 export interface MoldAssignment {
@@ -46,6 +47,7 @@ export interface MoldDetail extends MoldSummary {
   material: string
   remark: string
   stages: MoldStage[]
+  products?: string[]
 }
 
 export type StagePatch = { version: number } & Partial<Pick<MoldStage, StageField>>

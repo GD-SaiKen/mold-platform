@@ -4,7 +4,7 @@ import { expectWrite, signIn } from './fixtures'
 
 for (const verdict of ['OK', 'NG']) test('reports, claims and completes a phone repair with ' + verdict, async ({ page, context }) => {
   const moldNo = 'PHONE-' + randomUUID().slice(0, 8)
-  await page.goto('/repair.html')
+  await page.goto('/repairs')
   await signIn(page, 'e2e-reporter')
   await page.getByRole('button', { name: '新增报修' }).click()
   await page.getByLabel('问题描述', { exact: true }).fill('手机报修验收')

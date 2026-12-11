@@ -17,7 +17,7 @@ export default defineConfig({
   use: { baseURL, actionTimeout: 10000, trace: 'retain-on-failure', ignoreHTTPSErrors: process.env.E2E_SELF_SIGNED === '1' },
   projects: [
     { name: 'desktop', use: devices['Desktop Chrome'], testMatch: ['molds.spec.ts', 'legacy-entry.spec.ts'] },
-    { name: 'mobile', use: devices['Pixel 7'], testMatch: ['repairs-mobile.spec.ts', 'molds-mobile.spec.ts'] },
+    { name: 'mobile', use: devices['Pixel 7'], testMatch: ['repairs-mobile.spec.ts', 'molds-mobile.spec.ts', 'legacy-entry.spec.ts'] },
   ],
   webServer: external ? undefined : [
     { command: 'node ../api/dist/main.js', url: apiURL + '/api/ready',

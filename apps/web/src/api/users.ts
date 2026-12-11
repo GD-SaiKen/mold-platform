@@ -5,6 +5,7 @@ export interface UserOption {
   id: string
   displayName: string
   roles: string[]
+  repairTeam?: boolean
 }
 
 export type UserPermissionRow = CurrentUser & { roles: string[] }

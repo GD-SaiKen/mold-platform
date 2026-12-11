@@ -18,9 +18,6 @@ const router = createRouter({
       path: '/change-password', name: 'change-password',
       component: () => import('@/views/change-password/index.vue'), meta: { title: '修改密码' },
     },
-    { path: '/index.html', redirect: '/molds' },
-    { path: '/repair.html', redirect: '/repairs' },
-    { path: '/repair', redirect: '/repairs' },
     {
       path: '/', component: () => import('@/layouts/default-layout/index.vue'), redirect: '/molds',
       children: [
