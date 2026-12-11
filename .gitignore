@@ -10,6 +10,7 @@ playwright-report/
 test-results/
 deploy/out/
 deploy/backups/
+deploy/.applied/
 data/
 backup/
 logs/

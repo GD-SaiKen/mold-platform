@@ -25,7 +25,11 @@ docker compose -p mold-platform --env-file out/.env -f out/compose.yml ps
 docker compose -p mold-platform --env-file out/.env -f out/compose.yml logs --tail 100 api web
 ```
 
-从已有容器升级时，`deploy/backups/<项目>/<时间>/` 保留 PostgreSQL 自定义格式备份、此前应用镜像和最后应用的配置。开发烟测可加 `--no-backup`。演练单独使用 `--project mold-platform-rehearsal` 与独立端口、库和卷。日常升级保留数据卷，严禁用 `docker compose down -v` 清理运行环境。
+在部署机保留固定的 `deploy/` 目录。更新时替换发布包及脚本文件，保留 `.applied/` 和 `backups/`。也可通过 `--bundle` 指定另一个发布包目录。若每次从全新的脚本目录启动，每次都用 `--state-dir` 指向部署机上的同一持久目录。
+
+已应用的配置按 Compose 项目保存在 `.applied/<项目>/`。升级将 PostgreSQL 自定义格式备份、此前应用镜像和已登记的配置写入 `backups/<项目>/<时间>/`。保留数据卷的 `docker compose down` 后，可通过上一发布记录启动 PostgreSQL 并在迁移前备份。已有卷且缺少上一发布记录时，使用上一发布的 Compose 启动 PostgreSQL 后再执行升级，并手工留存上一发布配置和证书。
+
+开发烟测可加 `--no-backup`。演练单独使用 `--project mold-platform-rehearsal` 与独立端口、库和卷。日常升级保留数据卷，严禁用 `docker compose down -v` 清理运行环境。
 
 ## 旧库迁移与切换
 
@@ -93,5 +97,6 @@ docker compose -p mold-platform --env-file out/.env -f out/compose.yml run --rm 
 - [ ] 从离线包加载 API、Web 和 PostgreSQL 三种镜像，验证数据库迁移与 API 就绪。
 - [ ] 从 HTTPS 访问新旧入口，验证同源 API、登录 Cookie、新模填报、报表下载和手机报修。
 - [ ] 重建容器后确认数据卷保留，从 PostgreSQL 备份恢复至独立库并逐项核对。
+- [ ] 保留数据卷并移除容器后，从新发布包升级。核对迁移前备份存在且属于同一 Compose 项目。
 - [ ] 从只读快照迁移两次，验证记录数量、角色权限和同一截止日报表。
 - [ ] 演练写入前切回旧入口，以及写入后导出、回填和核对再切回旧入口。
