@@ -29,6 +29,25 @@ a {
   padding: clamp(12px, 3vw, 32px);
 }
 
+.view-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.detail-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: 12px;
+  overflow-wrap: anywhere;
+
+  dt { color: var(--muted); font-size: 13px; }
+  dd { margin: 4px 0 0; }
+}
+
 .auth-screen {
   display: grid;
   align-items: center;

@@ -24,6 +24,7 @@ const router = createRouter({
       path: '/', component: () => import('@/layouts/default-layout/index.vue'), redirect: '/molds',
       children: [
         { path: 'molds', name: 'molds', component: () => import('@/views/molds/index.vue'), meta: { title: '新模台账' } },
+        { path: 'molds/:id', name: 'mold-detail', component: () => import('@/views/mold-detail/index.vue'), meta: { title: '模具详情' } },
         { path: 'repairs', name: 'repairs', component: () => import('@/views/repairs/index.vue'), meta: { title: '维修台账' } },
         {
           path: 'users/permissions', name: 'permissions',
