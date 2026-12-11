@@ -1,7 +1,9 @@
 import { dateString } from '@/common/time/date-field'
+import { businessDate } from '@/common/time/business-date'
 import type { CurrentUserVo } from '@/modules/auth/vo/current-user.vo'
 import type { RepairRecord } from './persistence/repairs.repository'
 import { repairCapabilities } from './repair-permissions'
+import { computeRepairSla } from './repair-sla'
 
 export function repairSummary(order: RepairRecord, actor: CurrentUserVo) {
   const { status } = repairCapabilities(actor, order)
@@ -23,5 +25,6 @@ export function repairDetail(order: RepairRecord, actor: CurrentUserVo) {
     firstReplyDate: dateString(order.firstReplyDate), replyDate: dateString(order.replyDate),
     arriveDate: dateString(order.arriveDate), trialDate: dateString(order.trialDate), confirmDate: dateString(order.confirmDate),
     original: link(order.original), rework: link(order.rework), updatedAt: order.updatedAt.toISOString(),
+    sla: computeRepairSla(order, businessDate(new Date())),
   }
 }

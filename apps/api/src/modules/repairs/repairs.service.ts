@@ -12,6 +12,7 @@ import { repairCapabilities } from './repair-permissions'
 import { repairDetail, repairSummary } from './repair-projection'
 import { isRepairOpen, repairAccountFields, repairDateFields, repairFields, repairTextFields } from './repair-status'
 import { requireRepairSubject, validateRepairNodes } from './repair-validation'
+import { isRepairOverdue } from './repair-sla'
 
 const names = { reporterId: 'reporterName', repairerId: 'repairerName', confirmerId: 'confirmerName' } as const
 
@@ -26,10 +27,12 @@ export class RepairsService {
 
   async list(actor: CurrentUserVo, query: RepairQueryDto) {
     if (query.from && query.to && query.from > query.to) throw new BadRequestException('开始日期不得晚于结束日期')
+    const today = businessDate(new Date())
     const rows = (await this.repository.list(query)).filter((row) => {
       const capabilities = repairCapabilities(actor, row)
       if (query.status && capabilities.status !== query.status) return false
       if (query.scope === 'open') return isRepairOpen(row)
+      if (query.scope === 'overdue') return isRepairOverdue(row, today)
       if (query.scope === 'mine') return capabilities.canClaim || capabilities.canRework ||
         (isRepairOpen(row) && capabilities.writableFields.length > 0)
       return true
