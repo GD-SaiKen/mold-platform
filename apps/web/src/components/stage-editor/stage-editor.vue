@@ -5,25 +5,30 @@
     </div>
     <article v-for="stage in stages" :key="stage.id" class="stage-grid__row">
       <div>
-        <strong>{{ stage.code }} {{ stage.name }}</strong>
+        <button v-if="narrow" type="button" class="stage-grid__toggle"
+          :aria-expanded="expanded.has(stage.id)" @click="toggle(stage.id)">
+          <strong>{{ stage.code }} {{ stage.name }}</strong>
+          <span>{{ stage.progress }}% {{ expanded.has(stage.id) ? '−' : '+' }}</span>
+        </button>
+        <strong v-else>{{ stage.code }} {{ stage.name }}</strong>
         <small>{{ stage.role }}</small>
         <ElTag v-if="stage.delayed" size="small" type="danger">逾期</ElTag>
         <small v-if="stage.updatedBy">{{ stage.updatedBy }} {{ formatTime(stage.reportedAt) }}</small>
       </div>
-      <label v-for="item in dates" :key="item.field">
+      <label v-for="item in dates" v-show="!narrow || expanded.has(stage.id)" :key="item.field">
         <span class="stage-grid__label">{{ item.label }}</span>
         <input v-if="stage.writableFields.includes(item.field)" type="date" :value="draft(stage)[item.field] ?? ''"
           :aria-label="stage.name + item.label"
           @change="setDate(stage, item.field, ($event.target as HTMLInputElement).value)" />
         <span v-else>{{ stage[item.field] ?? '—' }}</span>
       </label>
-      <label>
+      <label v-show="!narrow || expanded.has(stage.id)">
         <span class="stage-grid__label">进度</span>
         <input v-if="stage.writableFields.includes('progress')" type="number" min="0" max="100" step="1"
           :value="draft(stage).progress" :aria-label="stage.name + '进度'" @input="setProgress(stage, $event)" />
         <span v-else>{{ stage.progress }}%</span>
       </label>
-      <div class="stage-grid__operation">
+      <div v-show="!narrow || expanded.has(stage.id)" class="stage-grid__operation">
         <ElButton v-if="conflicts.has(stage.id)" type="warning" plain size="small" @click="reload(stage.id)">
           刷新工序
         </ElButton>
@@ -41,6 +46,7 @@ import { reactive } from 'vue'
 import { updateStage, type MoldStage, type StageField } from '@/api/molds'
 import { feedback } from '@/utils/feedback'
 import { RequestError } from '@/utils/request'
+import { useMediaQuery } from '@/utils/use-media-query'
 import { stagePatch } from './stage-edit'
 
 const props = defineProps<{ moldId: string; stages: MoldStage[]; reload: () => Promise<boolean> }>()
@@ -52,6 +58,13 @@ const changes = reactive<Record<string, Partial<Pick<MoldStage, StageField>>>>({
 const editingVersions = reactive<Record<string, number>>({})
 const saving = reactive(new Set<string>())
 const conflicts = reactive(new Set<string>())
+const narrow = useMediaQuery('(max-width: 640px)')
+const expanded = reactive(new Set<string>())
+
+function toggle(id: string) {
+  if (expanded.has(id)) expanded.delete(id)
+  else expanded.add(id)
+}
 
 function draft(stage: MoldStage) {
   return { ...stage, ...changes[stage.id] }
@@ -132,6 +145,19 @@ async function save(stage: MoldStage) {
 
   &__label {
     display: none;
+  }
+
+  &__toggle {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    padding: 6px 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
   }
 
   @media (max-width: 950px) {
