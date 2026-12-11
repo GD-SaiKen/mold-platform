@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common'
 import type { PaginationDto } from '@/common/http/pagination.dto'
 import { PrismaService } from '@/common/prisma/prisma.service'
-import { mapCurrentUser } from '@/modules/auth/current-user'
+import { currentUserSelect, mapCurrentUser } from '@/modules/auth/current-user'
 import type { Prisma } from '@/generated/prisma/client'
 import { UsersRepository } from './persistence/users.repository'
 
@@ -23,6 +23,11 @@ export class UsersService {
       orderBy: [{ displayName: 'asc' }, { id: 'asc' }],
       select: { id: true, displayName: true, roles: true },
     })
+  }
+
+  async getActiveActor(id: string, tx: Prisma.TransactionClient = this.prisma) {
+    const user = await tx.user.findFirst({ where: { id, enabled: true }, select: currentUserSelect })
+    return user ? mapCurrentUser(user) : null
   }
 
   async requireEnabled(tx: Prisma.TransactionClient, ids: string[]): Promise<void> {

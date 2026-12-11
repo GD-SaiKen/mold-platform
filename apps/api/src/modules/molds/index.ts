@@ -1,0 +1,6 @@
+export { MoldsModule } from './molds.module'
+export { MoldsService } from './molds.service'
+export { MoldReportsService, achievementDimensions } from './mold-reports.service'
+export { stageDefinitions, stageFields, type StageField } from './stage-definitions'
+export type { StageCompletionEvent } from './persistence/stage-completion-events.repository'
+export type { MoldDetailVo } from './vo/molds.vo'

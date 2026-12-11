@@ -12,7 +12,7 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule)
   configureApp(app)
   if (process.env.NODE_ENV !== 'production') {
-    const swagger = new DocumentBuilder().setTitle('模具进度与维修平台').addCookieAuth('mold_session').build()
+    const swagger = new DocumentBuilder().setTitle('模具进度与维修平台').addCookieAuth('mold_session').addBearerAuth().build()
     SwaggerModule.setup('api/docs', app, () => SwaggerModule.createDocument(app, swagger))
   }
   app.enableShutdownHooks()

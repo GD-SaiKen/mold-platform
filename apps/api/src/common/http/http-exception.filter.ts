@@ -1,5 +1,5 @@
 import { Catch, HttpException, Logger, type ArgumentsHost, type ExceptionFilter } from '@nestjs/common'
-import type { Response } from 'express'
+import type { Request, Response } from 'express'
 import { Prisma } from '@/generated/prisma/client'
 
 const errors: Record<number, [string, string]> = {
@@ -24,7 +24,15 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const message = error instanceof HttpException && status < 500
       ? exceptionMessage(error, fallback)
       : fallback
-    host.switchToHttp().getResponse<Response>().status(status).json({
+    const http = host.switchToHttp()
+    const response = http.getResponse<Response>()
+    if (response.headersSent) return
+    if (/^\/api\/mcp\/?$/i.test(http.getRequest<Request>().path)) {
+      const code = status === 400 ? -32700 : status === 500 ? -32603 : -32000
+      const protocolMessage = status === 400 ? '请求正文不是有效的 JSON' : message
+      return response.status(status).json({ jsonrpc: '2.0', id: null, error: { code, message: protocolMessage } })
+    }
+    return response.status(status).json({
       code: status, data: null, msg, message,
     })
   }

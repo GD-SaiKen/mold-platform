@@ -100,3 +100,39 @@ docker compose -p mold-platform --env-file out/.env -f out/compose.yml run --rm 
 - [ ] 保留数据卷并移除容器后，从新发布包升级。核对迁移前备份存在且属于同一 Compose 项目。
 - [ ] 从只读快照迁移两次，验证记录数量、角色权限和同一截止日报表。
 - [ ] 演练写入前切回旧入口，以及写入后导出、回填和核对再切回旧入口。
+
+## 模具平台 Agent
+
+### 部署
+
+1. 用专用数据库、客户端和账号验收。在部署机的 `out/.env` 填写 `MCP_*` 配置，再按离线部署流程应用迁移。直接运行 API 时，从仓库根的 `.env.example` 取配置项。
+2. 为 Web、API 和资源元数据使用同一 HTTPS 入口，证书必须能被本机 Codex 和浏览器信任。`APP_ORIGIN` 和 `MCP_PUBLIC_ORIGIN` 都设为该入口的 origin。MCP 对外路径为 `/api/mcp`。自定义代理应原样转发 `/api/` 与 `/.well-known/oauth-protected-resource/api/mcp`，保留 `Authorization`、`Origin`、`Accept`、`MCP-Protocol-Version` 和 `WWW-Authenticate`，并把 `/agent/*` 页面交给 Vue 的 history fallback。
+3. 配置环境使用的 OAuth 提供方。验收提供方需发布发现文档，支持授权码和 PKCE S256，以及当前 Codex 采用的客户端注册与本机回调。授权时配置目标资源为完整的 `https://<平台域名>/api/mcp`。内省返回 `active`、`iss`、`sub`、`aud`、`exp` 和以空格分隔的 `scope`。撤销后验证内省返回 inactive。平台每次调用都核对令牌和当前平台账号权限。内省通过 `client_secret_basic` 校验服务器凭据，使用环境配置注入。
+4. 平台管理员核验个人账号对应的 OAuth 签发方及主体后，以平台会话在 `POST /api/agent/mcp-identities` 登记 `{ "issuer": "...", "subject": "...", "userId": "平台账号 UUID" }`。接口需要同源 Cookie。重复的签发方和主体会触发 409。确认页继续使用平台 Cookie 登录。
+5. 每个 API 进程会运行工序提醒 worker，默认每 5 秒检查一次。每个事务最多扫描 25 条候选订阅，通过数据库游标在重试或重启后续接。多个进程共用数据库时由事务锁裁定消费顺序。可用 `MCP_WATCH_WORKER_INTERVAL_MS` 指定间隔，值为 0 时当前进程停用 worker。部署时至少保留一个负责消费的进程。
+
+| OAuth scope | 用途 |
+| --- | --- |
+| `molds:read` | 查询、分析、查看本人草稿或订阅、读取业务资源 |
+| `molds:propose` | 按平台字段权限准备写入草稿 |
+| `molds:watch` | 为本人登记或取消工序完成提醒 |
+
+当前版本采用无状态 Streamable HTTP JSON 响应，SDK 验证的握手版本为 `2025-11-25`。通过授权的独立 GET 返回 405。等待与提醒通过数据库和站内通知处理。
+
+### Codex 桌面端验收
+
+给本机 Codex 添加 MCP 服务器，将域名换成验收环境的地址。
+
+```toml
+[mcp_servers.mold_platform]
+url = "https://mold.example.com/api/mcp"
+scopes = ["molds:read", "molds:propose", "molds:watch"]
+```
+
+执行 `codex mcp login mold_platform`，在浏览器以已绑定的验收身份完成授权，再在以本项目为工作目录的 Codex 桌面端验收。项目中的两项 Skills 位于 `.agents/skills/`，可以分别用 `$mold-query-analysis`、`$mold-stage-entry` 调用。记录 Codex 客户端版本、协议版本、授权方式、九项工具发现和 Prompts／Resources 的客户端可见情况。
+
+- 用同机种的两副新模测试候选选择，核对精确模号的工序明细、延期与达成率。
+- 通过 Codex 生成工序草稿。浏览器中核对差异，由发起人提交，再用 Codex 查询状态。检查普通账号、越权字段、已过期草稿、旧版本与重复确认。
+- 登记完成提醒后退出 Codex，在平台填写完成日。站内「新模进度 → 站内提醒」显示一条通知。返回 Codex 可查到已命中。验证取消、过期和后台重启。
+
+自动化验收使用独立测试库 `TEST_DATABASE_URL`。在该库应用全部迁移后运行 `pnpm --filter @mold-platform/api run test:e2e agent`，覆盖协议、基于合成内省响应的授权、草稿与通知。组织 OAuth 服务颁发的令牌和 Codex 桌面浏览器的登录回调纳入环境验收。

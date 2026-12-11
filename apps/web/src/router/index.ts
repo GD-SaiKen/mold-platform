@@ -27,6 +27,14 @@ const router = createRouter({
         { path: 'molds', name: 'molds', component: () => import('@/views/molds/index.vue'), meta: { title: '新模台账' } },
         { path: 'molds/achievement', name: 'mold-achievement', component: () => import('@/views/mold-achievement/index.vue'), meta: { title: '新模达成率' } },
         { path: 'molds/:id', name: 'mold-detail', component: () => import('@/views/mold-detail/index.vue'), meta: { title: '模具详情' } },
+        {
+          path: 'agent/write-proposals/:id', name: 'agent-write-proposal',
+          component: () => import('@/views/agent-write-proposal/index.vue'), meta: { title: '工序草稿确认' },
+        },
+        {
+          path: 'agent/notifications', name: 'agent-notifications',
+          component: () => import('@/views/agent-notifications/index.vue'), meta: { title: '站内提醒' },
+        },
         { path: 'repairs', name: 'repairs', component: () => import('@/views/repairs/index.vue'), meta: { title: '维修台账' } },
         { path: 'repairs/:id', name: 'repair-detail', component: () => import('@/views/repair-detail/index.vue'), meta: { title: '维修单详情' } },
         { path: 'repair-molds', name: 'repair-molds', component: () => import('@/views/repair-molds/index.vue'), meta: { title: '按模号查询' } },

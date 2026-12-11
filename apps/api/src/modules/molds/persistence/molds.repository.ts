@@ -31,6 +31,13 @@ export class MoldsRepository {
     ], { isolationLevel: 'RepeatableRead' })
   }
 
+  findByCode(code: string, userId?: string) {
+    return this.prisma.mold.findFirst({
+      where: { code, delFlag: 0, assignments: userId ? { some: { userId } } : undefined },
+      include: moldRelations,
+    })
+  }
+
   find(id: string, tx: Prisma.TransactionClient = this.prisma) {
     return tx.mold.findFirst({ where: { id, delFlag: 0 }, include: moldRelations })
   }

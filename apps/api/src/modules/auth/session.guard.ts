@@ -8,7 +8,7 @@ import type { SessionRequest } from './current-user'
 
 export const sessionCookie = 'mold_session'
 const sessionAccess = 'mold-platform:session-access'
-type Access = 'public' | 'password-change' | 'admin'
+type Access = 'public' | 'password-change' | 'admin' | 'mcp'
 export const SessionAccess = (access: Access) => SetMetadata(sessionAccess, access)
 
 @Injectable()
@@ -17,6 +17,7 @@ export class SessionGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const access = this.reflector.getAllAndOverride<Access>(sessionAccess, [context.getHandler(), context.getClass()])
+    if (access === 'mcp') return true
     const request = context.switchToHttp().getRequest<SessionRequest>()
     if (access === 'public' && request.method === 'GET') return true
     if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method)) this.checkOrigin(request)

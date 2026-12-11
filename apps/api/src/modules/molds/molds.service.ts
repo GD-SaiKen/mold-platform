@@ -10,6 +10,7 @@ import { UsersService } from '@/modules/users/users.service'
 import type { Prisma } from '@/generated/prisma/client'
 import type { CreateMoldDto, MoldQueryDto, PatchMoldDto, PatchStageDto } from './dto/molds.dto'
 import { moldDetail, moldSummary } from './mold-projection'
+import { StageCompletionEventsRepository } from './persistence/stage-completion-events.repository'
 import { MoldsRepository } from './persistence/molds.repository'
 import { stageDefinitions, stageFields } from './stage-definitions'
 import { writableStageFields } from './stage-permissions'
@@ -21,18 +22,23 @@ export class MoldsService {
     private readonly repository: MoldsRepository,
     private readonly users: UsersService,
     private readonly audit: AuditService,
+    private readonly completionEvents: StageCompletionEventsRepository,
   ) {}
 
-  async list(actor: CurrentUserVo, query: MoldQueryDto) {
+  async list(actor: CurrentUserVo, query: MoldQueryDto, today = businessDate(new Date())) {
     const [rows, total] = await this.repository.list(query, actor.id)
-    const today = businessDate(new Date())
     return { list: rows.map((mold) => moldSummary(mold, today)), total, page: query.page, pageSize: query.pageSize }
   }
 
-  async get(actor: CurrentUserVo, id: string) {
+  async get(actor: CurrentUserVo, id: string, today = businessDate(new Date())) {
     const row = await this.repository.find(id)
     if (!row) throw new NotFoundException('模具不存在')
-    return moldDetail(row, actor, businessDate(new Date()))
+    return moldDetail(row, actor, today)
+  }
+
+  async findByCode(actor: CurrentUserVo, code: string, today = businessDate(new Date()), mine = false) {
+    const row = await this.repository.findByCode(code.trim(), mine ? actor.id : undefined)
+    return row ? moldDetail(row, actor, today) : null
   }
 
   async create(actor: CurrentUserVo, input: CreateMoldDto) {
@@ -98,32 +104,66 @@ export class MoldsService {
   }
 
   async updateStage(actor: CurrentUserVo, moldId: string, stageCode: string, input: PatchStageDto) {
+    return this.prisma.$transaction((tx) => this.updateStageInTransaction(tx, actor, moldId, stageCode, input))
+  }
+
+  async updateStageInTransaction(
+    tx: Prisma.TransactionClient, actor: CurrentUserVo, moldId: string, stageCode: string,
+    input: PatchStageDto, context?: { proposalId: string },
+  ) {
     const fields = stageFields.filter((field) => input[field] !== undefined)
     if (!fields.length) throw new BadRequestException('请输入要填报的工序字段')
-    return this.prisma.$transaction(async (tx) => {
-      if (!await this.repository.lockActiveMold(tx, moldId)) throw new NotFoundException('模具不存在')
-      const stage = await tx.moldStage.findUnique({ where: { moldId_code: { moldId, code: stageCode } } })
-      if (!stage) throw new NotFoundException('工序不存在')
-      const allowed = writableStageFields(actor.permissions, stage)
-      if (fields.some((field) => !allowed.includes(field))) throw new ForbiddenException('包含无权填报的工序字段')
-      if (input.version !== stage.version) throw new ConflictException('工序已修改，请刷新后重试')
-      const data: Prisma.MoldStageUncheckedUpdateInput = {}
-      const changes: Record<string, Prisma.InputJsonValue> = {}
-      for (const field of fields) {
-        if (field === 'progress') {
-          changes.progress = { from: stage.progress, to: input.progress! }
-          data.progress = input.progress
-        } else {
-          changes[field] = { from: dateString(stage[field]), to: input[field]! }
-          data[field] = dateValue(input[field]!)
-        }
+    if (!await this.repository.lockActiveMold(tx, moldId)) throw new NotFoundException('模具不存在')
+    const stage = await tx.moldStage.findUnique({ where: { moldId_code: { moldId, code: stageCode } } })
+    if (!stage) throw new NotFoundException('工序不存在')
+    const allowed = writableStageFields(actor.permissions, stage)
+    if (fields.some((field) => !allowed.includes(field))) throw new ForbiddenException('包含无权填报的工序字段')
+    if (input.version !== stage.version) throw new ConflictException('工序已修改，请刷新后重试')
+    const data: Prisma.MoldStageUncheckedUpdateInput = {}
+    const changes: Record<string, Prisma.InputJsonValue> = {}
+    for (const field of fields) {
+      if (field === 'progress') {
+        changes.progress = { from: stage.progress, to: input.progress! }
+        data.progress = input.progress
+      } else {
+        changes[field] = { from: dateString(stage[field]), to: input[field]! }
+        data[field] = dateValue(input[field]!)
       }
-      await tx.moldStage.update({ where: { id: stage.id }, data: {
-        ...data, version: { increment: 1 }, updateBy: actor.id, updatedByName: actor.displayName, reportedAt: new Date(),
-      } })
-      await this.record(tx, actor, 'moldStage', stage.id, 'update', changes)
-      return { id: stage.id, updated: true } as const
+    }
+    const now = new Date()
+    await tx.moldStage.update({ where: { id: stage.id }, data: {
+      ...data, version: { increment: 1 }, updateBy: actor.id, updatedByName: actor.displayName, reportedAt: now,
+    } })
+    if (!stage.completeDate && input.completeDate) {
+      await this.completionEvents.record(tx, {
+        moldId, stageCode, stageVersion: stage.version + 1, completeDate: input.completeDate, occurredAt: now,
+      })
+    }
+    if (context) changes.proposalId = context.proposalId
+    await this.record(tx, actor, 'moldStage', stage.id, 'update', changes)
+    return { id: stage.id, updated: true } as const
+  }
+
+  lockMoldForWatch(tx: Prisma.TransactionClient, moldId: string) {
+    return this.repository.lockActiveMold(tx, moldId)
+  }
+
+  async getStageForWatch(tx: Prisma.TransactionClient, moldId: string, stageCode: string) {
+    if (!await this.lockMoldForWatch(tx, moldId)) throw new NotFoundException('模具不存在')
+    const stage = await tx.moldStage.findUnique({
+      where: { moldId_code: { moldId, code: stageCode } },
+      select: { name: true, version: true, completeDate: true },
     })
+    if (!stage) throw new NotFoundException('工序不存在')
+    return { ...stage, completeDate: dateString(stage.completeDate) }
+  }
+
+  nextStageCompletionEvent(tx: Prisma.TransactionClient) {
+    return this.completionEvents.next(tx)
+  }
+
+  advanceStageCompletionEvent(tx: Prisma.TransactionClient, eventId: string, lastWatchId: string | null) {
+    return this.completionEvents.advance(tx, eventId, lastWatchId)
   }
 
   private async getForWrite(tx: Prisma.TransactionClient, id: string, version: number) {

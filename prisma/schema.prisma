@@ -29,12 +29,119 @@ model User {
   title                  String?
   enabled                Boolean   @default(true)
   sessions               Session[]
+  mcpIdentities          McpIdentity[]
+  agentWriteProposals    AgentWriteProposal[]
+  agentMoldWatches       AgentMoldWatch[]
+  agentNotifications     AgentNotification[]
   moldAssignments        MoldAssignment[]
   reportedRepairs        RepairOrder[] @relation("RepairReporter")
   assignedRepairs        RepairOrder[] @relation("RepairAssignee")
   confirmedRepairs       RepairOrder[] @relation("RepairConfirmer")
 
   @@map("users")
+}
+
+model McpIdentity {
+  id        String   @id @default(uuid())
+  issuer    String
+  subject   String
+  userId    String   @map("user_id")
+  createdAt DateTime @default(now()) @db.Timestamptz(3) @map("created_at")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([issuer, subject])
+  @@index([userId])
+  @@map("mcp_identities")
+}
+
+enum AgentWriteProposalStatus {
+  pending
+  applied
+  rejected
+  expired
+  invalidated
+}
+
+model AgentWriteProposal {
+  id           String                   @id @default(uuid())
+  ownerId      String                   @map("owner_id")
+  moldId       String                   @map("mold_id")
+  moldCode     String                   @map("mold_code")
+  stageCode    String                   @map("stage_code")
+  stageName    String                   @map("stage_name")
+  stageVersion Int                      @map("stage_version")
+  changes      Json
+  status       AgentWriteProposalStatus @default(pending)
+  result       Json?
+  reason       String?
+  createdAt    DateTime                 @default(now()) @db.Timestamptz(3) @map("created_at")
+  expiresAt    DateTime                 @db.Timestamptz(3) @map("expires_at")
+  decidedAt    DateTime?                @db.Timestamptz(3) @map("decided_at")
+  owner        User                     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId])
+  @@map("agent_write_proposals")
+}
+
+enum AgentMoldWatchStatus {
+  pending
+  matched
+  cancelled
+}
+
+model MoldStageCompletionEvent {
+  id           String    @id @default(uuid())
+  moldId       String    @map("mold_id")
+  stageCode    String    @map("stage_code")
+  stageVersion Int       @map("stage_version")
+  completeDate String    @map("complete_date")
+  occurredAt   DateTime  @default(now()) @db.Timestamptz(3) @map("occurred_at")
+  processedAt  DateTime? @db.Timestamptz(3) @map("processed_at")
+  lastWatchId  String?   @map("last_watch_id")
+  mold         Mold      @relation(fields: [moldId], references: [id], onDelete: Cascade)
+
+  @@unique([moldId, stageCode, stageVersion], map: "mold_completion_events_stage_version_key")
+  @@index([processedAt, occurredAt])
+  @@map("mold_stage_completion_events")
+}
+
+model AgentMoldWatch {
+  id           String               @id @default(uuid())
+  userId       String               @map("user_id")
+  moldId       String               @map("mold_id")
+  moldCode     String               @map("mold_code")
+  stageCode    String               @map("stage_code")
+  stageName    String               @map("stage_name")
+  stageVersion Int                  @map("stage_version")
+  status       AgentMoldWatchStatus @default(pending)
+  createdAt    DateTime             @default(now()) @db.Timestamptz(3) @map("created_at")
+  expiresAt    DateTime             @db.Timestamptz(3) @map("expires_at")
+  matchedAt    DateTime?            @db.Timestamptz(3) @map("matched_at")
+  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mold         Mold                 @relation(fields: [moldId], references: [id], onDelete: Cascade)
+  notification AgentNotification?
+
+  @@index([userId, createdAt])
+  @@index([moldId, stageCode, status, id])
+  @@map("agent_mold_watches")
+}
+
+model AgentNotification {
+  id           String         @id @default(uuid())
+  watchId      String         @unique @map("watch_id")
+  userId       String         @map("user_id")
+  moldId       String         @map("mold_id")
+  moldCode     String         @map("mold_code")
+  stageCode    String         @map("stage_code")
+  stageName    String         @map("stage_name")
+  completeDate String         @map("complete_date")
+  occurredAt   DateTime       @db.Timestamptz(3) @map("occurred_at")
+  createdAt    DateTime       @default(now()) @db.Timestamptz(3) @map("created_at")
+  watch        AgentMoldWatch @relation(fields: [watchId], references: [id], onDelete: Cascade)
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("agent_notifications")
 }
 
 model Session {
@@ -85,6 +192,9 @@ model Mold {
   stages       MoldStage[]
 
   @@index([delFlag, status, createdAt])
+  completionEvents MoldStageCompletionEvent[]
+  agentWatches AgentMoldWatch[]
+
   @@map("molds")
 }
 

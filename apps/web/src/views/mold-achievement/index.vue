@@ -11,7 +11,7 @@
             <ElOption v-for="value in 12" :key="value" :label="value + ' 月'" :value="value" />
           </ElSelect>
         </ElFormItem>
-        <ElButton native-type="submit" type="primary">查询</ElButton>
+        <ElButton native-type="submit" type="primary" :loading="loading">查询</ElButton>
       </div>
       <ElButton :loading="exporting === 'weekly'" @click="exportReport('weekly')">下载 Excel 周报</ElButton>
     </ElForm>
@@ -39,7 +39,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { downloadAchievement, downloadWeeklyReport, getAchievement,
   type AchievementDimension, type AchievementFilter } from '@/api/molds'
 import CrudTable from '@/components/crud/crud-table.vue'
@@ -50,7 +51,9 @@ const dimensions: { key: AchievementDimension; label: string }[] = [
   { key: 'month', label: '月度' }, { key: 'person', label: '人员' },
   { key: 'personMonth', label: '逐月人员' }, { key: 'stage', label: '工序' },
 ]
-const year = ref(Number(new Intl.DateTimeFormat('en', { timeZone: 'Asia/Shanghai', year: 'numeric' }).format(new Date())))
+const route = useRoute()
+const currentYear = Number(new Intl.DateTimeFormat('en', { timeZone: 'Asia/Shanghai', year: 'numeric' }).format(new Date()))
+const year = ref(currentYear)
 const month = ref(0)
 const dimension = ref<AchievementDimension>('month')
 const report = ref<Awaited<ReturnType<typeof getAchievement>>>()
@@ -58,6 +61,7 @@ const applied = ref<AchievementFilter>()
 const loading = ref(false)
 const failed = ref(false)
 const exporting = ref<AchievementDimension | 'weekly'>()
+let requestVersion = 0
 const rows = computed(() => (report.value?.[dimension.value] ?? []).map((row, index) => ({
   ...row, id: String(index), ...('stage' in row ? { stage: row.stage + ' ' + row.stageName } : {}),
 })))
@@ -76,17 +80,20 @@ const columns = computed<CrudColumn[]>(() => [
 ])
 
 async function load() {
-  if (loading.value || !year.value) return
+  if (!year.value) return
+  const version = ++requestVersion
   const filter = { year: year.value, month: month.value || undefined }
   loading.value = true
   failed.value = false
   try {
-    report.value = await getAchievement(filter)
+    const result = await getAchievement(filter)
+    if (version !== requestVersion) return
+    report.value = result
     applied.value = filter
   } catch {
-    failed.value = true
+    if (version === requestVersion) failed.value = true
   } finally {
-    loading.value = false
+    if (version === requestVersion) loading.value = false
   }
 }
 
@@ -103,5 +110,16 @@ async function exportReport(kind: AchievementDimension | 'weekly') {
   }
 }
 
-onMounted(load)
+function queryInteger(value: unknown, min: number, max: number) {
+  if (typeof value !== 'string' || !/^\d+$/.test(value)) return
+  const number = Number(value)
+  return number >= min && number <= max ? number : undefined
+}
+
+watch(() => [route.query.year, route.query.month, route.query.dimension], ([queryYear, queryMonth, queryDimension]) => {
+  year.value = queryInteger(queryYear, 1, 9999) ?? currentYear
+  month.value = queryInteger(queryMonth, 1, 12) ?? 0
+  dimension.value = dimensions.find((item) => item.key === queryDimension)?.key ?? 'month'
+  void load()
+}, { immediate: true })
 </script>

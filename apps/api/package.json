@@ -15,6 +15,7 @@
     "db:migrate:deploy": "prisma migrate deploy --config ../../prisma.config.ts"
   },
   "dependencies": {
+    "@modelcontextprotocol/server": "2.5.0",
     "@nestjs/common": "11.1.11",
     "@nestjs/core": "11.1.11",
     "@nestjs/platform-express": "11.1.11",
@@ -27,9 +28,11 @@
     "dotenv": "17.2.3",
     "exceljs": "4.4.0",
     "reflect-metadata": "0.2.2",
-    "rxjs": "7.8.2"
+    "rxjs": "7.8.2",
+    "zod": "4.6.7"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "2.5.0",
     "@nestjs/cli": "11.0.14",
     "@nestjs/testing": "11.1.11",
     "@swc/core": "1.15.8",
