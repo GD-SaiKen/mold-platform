@@ -29,6 +29,7 @@ model User {
   title                  String?
   enabled                Boolean   @default(true)
   sessions               Session[]
+  moldAssignments        MoldAssignment[]
 
   @@map("users")
 }
@@ -56,4 +57,65 @@ model AuditLog {
 
   @@index([entity, entityId, at])
   @@map("audit_logs")
+}
+
+model Mold {
+  id           String           @id @default(uuid())
+  code         String           @unique
+  species      String
+  category     String           @default("")
+  partNo       String           @default("") @map("part_no")
+  material     String           @default("")
+  productName  String           @default("") @map("product_name")
+  remark       String           @default("")
+  status       String           @default("在制")
+  products     Json?
+  sourceSheet  String?          @map("source_sheet")
+  delFlag      Int              @default(0) @map("del_flag")
+  version      Int              @default(1)
+  createBy     String?          @map("create_by")
+  updateBy     String?          @map("update_by")
+  createdAt    DateTime         @default(now()) @db.Timestamptz(3) @map("created_at")
+  updatedAt    DateTime         @updatedAt @db.Timestamptz(3) @map("updated_at")
+  assignments  MoldAssignment[]
+  stages       MoldStage[]
+
+  @@index([delFlag, status, createdAt])
+  @@map("molds")
+}
+
+model MoldAssignment {
+  moldId       String  @map("mold_id")
+  role         String
+  userId       String? @map("user_id")
+  displayName  String  @default("") @map("display_name")
+  mold         Mold    @relation(fields: [moldId], references: [id], onDelete: Cascade)
+  user         User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@id([moldId, role])
+  @@index([userId])
+  @@map("mold_assignments")
+}
+
+model MoldStage {
+  id             String    @id @default(uuid())
+  moldId         String    @map("mold_id")
+  code           String
+  name           String
+  role           String
+  position       Int
+  planDate       DateTime? @db.Date @map("plan_date")
+  startDate      DateTime? @db.Date @map("start_date")
+  completeDate   DateTime? @db.Date @map("complete_date")
+  progress       Int       @default(0)
+  version        Int       @default(1)
+  updateBy       String?   @map("update_by")
+  updatedByName  String?   @map("updated_by_name")
+  reportedAt     DateTime? @db.Timestamptz(3) @map("reported_at")
+  legacyDateInfo Json?     @map("legacy_date_info")
+  mold           Mold      @relation(fields: [moldId], references: [id], onDelete: Cascade)
+
+  @@unique([moldId, code])
+  @@index([code, planDate])
+  @@map("mold_stages")
 }
