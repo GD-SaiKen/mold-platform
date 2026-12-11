@@ -4,6 +4,7 @@ import { PrismaModule } from '@/common/prisma/prisma.module'
 import { AuthModule } from '@/modules/auth/auth.module'
 import { MoldsModule } from '@/modules/molds/molds.module'
 import { UsersModule } from '@/modules/users/users.module'
+import { RepairsModule } from '@/modules/repairs/repairs.module'
 
-@Module({ imports: [PrismaModule, AuthModule, UsersModule, MoldsModule], controllers: [ProbeController] })
+@Module({ imports: [PrismaModule, AuthModule, UsersModule, MoldsModule, RepairsModule], controllers: [ProbeController] })
 export class AppModule {}

@@ -30,6 +30,9 @@ model User {
   enabled                Boolean   @default(true)
   sessions               Session[]
   moldAssignments        MoldAssignment[]
+  reportedRepairs        RepairOrder[] @relation("RepairReporter")
+  assignedRepairs        RepairOrder[] @relation("RepairAssignee")
+  confirmedRepairs       RepairOrder[] @relation("RepairConfirmer")
 
   @@map("users")
 }
@@ -118,4 +121,60 @@ model MoldStage {
   @@unique([moldId, code])
   @@index([code, planDate])
   @@map("mold_stages")
+}
+
+model RepairOrder {
+  id             String        @id @default(uuid())
+  no             String        @unique
+  moldNo         String        @map("mold_no")
+  partNo         String        @default("") @map("part_no")
+  partName       String        @default("") @map("part_name")
+  abnormalType   String        @default("") @map("abnormal_type")
+  priority       String        @default("普通")
+  defect         String        @default("")
+  cause          String        @default("")
+  action         String        @default("")
+  remark         String        @default("")
+  openDate       DateTime?     @db.Date @map("open_date")
+  reqDate        DateTime?     @db.Date @map("req_date")
+  firstReplyDate DateTime?     @db.Date @map("first_reply_date")
+  replyDate      DateTime?     @db.Date @map("reply_date")
+  arriveDate     DateTime?     @db.Date @map("arrive_date")
+  trialDate      DateTime?     @db.Date @map("trial_date")
+  confirmDate    DateTime?     @db.Date @map("confirm_date")
+  result         String?
+  reporterId     String?       @map("reporter_id")
+  repairerId     String?       @map("repairer_id")
+  confirmerId    String?       @map("confirmer_id")
+  reporterName   String        @default("") @map("reporter_name")
+  repairerName   String        @default("") @map("repairer_name")
+  confirmerName  String        @default("") @map("confirmer_name")
+  reporter       User?         @relation("RepairReporter", fields: [reporterId], references: [id], onDelete: SetNull)
+  repairer       User?         @relation("RepairAssignee", fields: [repairerId], references: [id], onDelete: SetNull)
+  confirmer      User?         @relation("RepairConfirmer", fields: [confirmerId], references: [id], onDelete: SetNull)
+  originalId     String?       @unique @map("original_id")
+  original       RepairOrder?  @relation("RepairRework", fields: [originalId], references: [id], onDelete: Restrict)
+  rework         RepairOrder?  @relation("RepairRework")
+  queueNo        String?       @map("queue_no")
+  source         String?
+  sourceOrder    Int?          @map("source_order")
+  orderSequence  BigInt        @unique @default(autoincrement()) @map("order_sequence")
+  delFlag        Int           @default(0) @map("del_flag")
+  version        Int           @default(1)
+  createBy       String?       @map("create_by")
+  updateBy       String?       @map("update_by")
+  createdAt      DateTime      @default(now()) @db.Timestamptz(3) @map("created_at")
+  updatedAt      DateTime      @updatedAt @db.Timestamptz(3) @map("updated_at")
+
+  @@index([delFlag, openDate])
+  @@index([moldNo, openDate])
+  @@index([repairerId, openDate])
+  @@map("repair_orders")
+}
+
+model RepairMonthlySequence {
+  month  String @id
+  value  Int
+
+  @@map("repair_monthly_sequences")
 }
