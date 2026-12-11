@@ -1,0 +1,18 @@
+services:
+  postgres:
+    image: postgres:17.11-alpine
+    environment:
+      POSTGRES_USER: mold_dev
+      POSTGRES_PASSWORD: mold_dev
+      POSTGRES_DB: mold_platform
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mold_dev -d mold_platform"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+volumes:
+  postgres:

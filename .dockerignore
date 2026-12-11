@@ -1,0 +1,17 @@
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!prisma.config.ts
+!prisma/
+!prisma/**
+!apps/
+!apps/**
+!deploy/
+!deploy/nginx.conf
+**/node_modules
+**/dist
+**/.env*
+**/generated
+**/test-results
+**/playwright-report
