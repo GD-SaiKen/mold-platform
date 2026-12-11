@@ -7,3 +7,53 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+model User {
+  id                     String    @id @default(uuid())
+  username               String    @unique
+  displayName            String    @map("display_name")
+  passwordHash           String    @map("password_hash")
+  legacySalt             String?   @map("legacy_salt")
+  mustChangePassword     Boolean   @default(false) @map("must_change_password")
+  temporaryPasswordUsed  Boolean   @default(false) @map("temporary_password_used")
+  temporaryPassword     Boolean   @default(false) @map("temporary_password")
+  admin                  Boolean   @default(false)
+  canCreateMolds         Boolean   @default(false) @map("can_create_molds")
+  repairTeam             Boolean   @default(false) @map("repair_team")
+  repairLeader           Boolean   @default(false) @map("repair_leader")
+  roles                  String[]  @default([])
+  supervisorRoles        String[]  @default([]) @map("supervisor_roles")
+  fieldGrants            Json      @default("{}") @map("field_grants")
+  employeeNo             String?   @map("employee_no")
+  department             String?
+  title                  String?
+  enabled                Boolean   @default(true)
+  sessions               Session[]
+
+  @@map("users")
+}
+
+model Session {
+  digest     String   @id
+  userId     String   @map("user_id")
+  expiresAt  DateTime @db.Timestamptz(3) @map("expires_at")
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model AuditLog {
+  id          String   @id @default(uuid())
+  entity      String
+  entityId    String   @map("entity_id")
+  action      String
+  actorId     String?  @map("actor_id")
+  actorName   String   @map("actor_name")
+  at          DateTime @default(now()) @db.Timestamptz(3)
+  changes     Json
+
+  @@index([entity, entityId, at])
+  @@map("audit_logs")
+}

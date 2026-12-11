@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { AppModule } from '@/app.module'
 import { configureApp } from '@/configure-app'
 import { PaginationDto } from '@/common/http/pagination.dto'
+import { SessionAccess } from '@/modules/auth/session.guard'
 
 class ContractDto {
   @IsString()
@@ -14,6 +15,7 @@ class ContractDto {
 }
 
 @Controller('contract-test')
+@SessionAccess('public')
 class ContractController {
   @Get()
   list(@Query() query: PaginationDto) {
@@ -57,7 +59,8 @@ describe('HTTP contract', () => {
   })
 
   it('returns 200 for creation', async () => {
-    const { body } = await request(app.getHttpServer()).post('/api/contract-test').send({ label: '表单' }).expect(200)
+    const { body } = await request(app.getHttpServer()).post('/api/contract-test')
+      .set('Origin', 'http://localhost:5173').send({ label: '表单' }).expect(200)
     expect(body.data).toEqual({ id: 'sample', label: '表单' })
   })
 
