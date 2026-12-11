@@ -9,6 +9,7 @@ apps/api/src/generated/
 playwright-report/
 test-results/
 deploy/out/
+deploy/backups/
 data/
 backup/
 logs/

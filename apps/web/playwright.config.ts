@@ -5,7 +5,7 @@ import { loadEnv } from 'vite'
 const external = process.env.E2E_BASE_URL
 const baseURL = external ?? 'http://127.0.0.1:35173'
 const apiURL = 'http://127.0.0.1:33001'
-const database = process.env.E2E_DATABASE_URL ?? loadEnv('test', resolve(__dirname, '../..'), 'E2E_').E2E_DATABASE_URL
+const database = process.env.E2E_DATABASE_URL ?? loadEnv('test', resolve(import.meta.dirname, '../..'), 'E2E_').E2E_DATABASE_URL
 if (!external && (!database || !/_browser_test$/.test(new URL(database).pathname))) {
   throw new Error('E2E_DATABASE_URL must identify a dedicated *_browser_test database')
 }

@@ -11,7 +11,9 @@
     "dev": "pnpm -r --parallel run dev",
     "lint": "pnpm -r run lint",
     "test": "pnpm -r run test",
-    "build": "pnpm -r run build"
+    "build": "pnpm -r run build",
+    "deploy:pack": "node deploy/pack.mjs",
+    "upgrade": "node deploy/upgrade.mjs"
   },
   "devDependencies": {
     "dotenv": "17.2.3",
