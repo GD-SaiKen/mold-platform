@@ -21,7 +21,7 @@ export class UsersService {
     return this.prisma.user.findMany({
       where: { enabled: true },
       orderBy: [{ displayName: 'asc' }, { id: 'asc' }],
-      select: { id: true, displayName: true, roles: true, repairTeam: true },
+      select: { id: true, displayName: true, roles: true, repairTeam: true, legacyRole: true, legacyPosition: true },
     })
   }
 

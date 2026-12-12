@@ -48,6 +48,7 @@
   .field label { font-size:13px; color:var(--mut); display:block; margin-bottom:4px; }
   .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
   .toast { position:fixed; bottom:24px; left:50%; transform:translateX(-50%); background:#2C2C2A; color:#fff; padding:10px 20px; border-radius:10px; font-size:14px; opacity:0; transition:.3s; z-index:99; max-width:86vw; }
+  .toast:not(.show) { pointer-events:none; }
   .toast.show { opacity:.95; }
   .empty { text-align:center; color:var(--mut); padding:40px 0; }
   h2.sec { font-size:15px; margin:6px 0 10px; font-weight:500; }

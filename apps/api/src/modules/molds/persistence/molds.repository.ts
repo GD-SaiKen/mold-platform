@@ -15,7 +15,7 @@ export type MoldRecord = Prisma.MoldGetPayload<{ include: typeof moldRelations }
 export class MoldsRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  async list(query: MoldQueryDto, userId: string) {
+  async list(query: MoldQueryDto, userId: string, originalOrder = false) {
     const keyword = query.q?.trim()
     const match = keyword ? { contains: keyword, mode: 'insensitive' as const } : undefined
     const where: Prisma.MoldWhereInput = {
@@ -25,7 +25,9 @@ export class MoldsRepository {
     }
     return this.prisma.$transaction([
       this.prisma.mold.findMany({
-        where, ...pagination(query), include: moldRelations, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        where, ...pagination(query), include: moldRelations, orderBy: originalOrder
+          ? [{ legacyPosition: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }, { id: 'asc' }]
+          : [{ createdAt: 'desc' }, { id: 'desc' }],
       }),
       this.prisma.mold.count({ where }),
     ], { isolationLevel: 'RepeatableRead' })

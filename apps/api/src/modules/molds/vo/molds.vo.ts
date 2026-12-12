@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger'
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
 import { moldRoles, moldStatuses, stageFields } from '@/modules/molds/stage-definitions'
 
 export class MoldAssignmentVo {
@@ -22,6 +22,8 @@ export class MoldStageVo {
   @ApiProperty({ type: String, nullable: true }) reportedAt!: string | null
   @ApiProperty({ enum: stageFields, isArray: true }) writableFields!: string[]
   @ApiProperty() invalidPlan!: boolean
+  @ApiPropertyOptional({ type: 'object', additionalProperties: { type: 'string' } })
+  legacyDates?: Record<string, string>
 }
 
 export class MoldSummaryVo {

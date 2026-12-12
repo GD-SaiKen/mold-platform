@@ -64,7 +64,7 @@ export class AuthService {
     return { ok: true } as const
   }
 
-  async changePassword(actor: CurrentUserVo, input: ChangePasswordDto) {
+  async changePassword(actor: CurrentUserVo, input: ChangePasswordDto, legacy = false) {
     const account = await this.prisma.user.findUniqueOrThrow({
       where: { id: actor.id }, select: { passwordHash: true, legacySalt: true },
     })
@@ -72,7 +72,8 @@ export class AuthService {
       throw new BadRequestException('旧密码不正确')
     }
     if (input.oldPassword === input.newPassword) throw new BadRequestException('新密码不能与旧密码相同')
-    const passwordHash = await this.credentials.hashNew(input.newPassword)
+    if (input.newPassword === '123456') throw new BadRequestException('新密码不能是初始密码 123456')
+    const passwordHash = legacy ? await this.credentials.hash(input.newPassword) : await this.credentials.hashNew(input.newPassword)
     await this.prisma.$transaction(async (tx) => {
       const result = await tx.user.updateMany({
         where: { id: actor.id, passwordHash: account.passwordHash },

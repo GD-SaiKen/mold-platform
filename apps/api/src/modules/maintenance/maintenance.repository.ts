@@ -1,0 +1,115 @@
+import { Injectable } from '@nestjs/common'
+import { PrismaService } from '@/common/prisma/prisma.service'
+import { Prisma } from '@/generated/prisma/client'
+import type { MaintenanceRow, MaintenanceSnapshot } from './maintenance-snapshot'
+
+type Session = { userId: string; createdAt: number }
+
+export type MaintenanceState = MaintenanceSnapshot & { sessions: Record<string, Session> }
+
+const sessionMaxAge = 8 * 60 * 60 * 1000
+const lock = (tx: Prisma.TransactionClient) =>
+  tx.$executeRaw`SELECT pg_advisory_xact_lock(3100, 1)`
+
+@Injectable()
+export class MaintenanceRepository {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async read(tx: Prisma.TransactionClient, digest: string, includeRepairs: boolean, includeAttendance: boolean): Promise<MaintenanceState> {
+    const [accounts, orders, attendance, session] = await Promise.all([
+      tx.maintenanceAccount.findMany({ orderBy: { position: 'asc' } }),
+      includeRepairs
+        ? tx.maintenanceOrder.findMany({ where: { deletedAt: null }, orderBy: { position: 'asc' } })
+        : [],
+      includeAttendance ? tx.maintenanceAttendance.findMany() : [],
+      digest ? tx.maintenanceSession.findFirst({ where: { digest, expiresAt: { gt: new Date() } } }) : null,
+    ])
+    return {
+      users: accounts.map(({ payload }) => payload as MaintenanceRow),
+      repairs: orders.map(({ payload }) => payload as MaintenanceRow),
+      attendance: Object.fromEntries(attendance.map(({ month, payload }) => [month, payload])) as MaintenanceState['attendance'],
+      sessions: session ? { [session.digest]: { userId: session.userId, createdAt: session.createdAt.getTime() } } : {},
+    }
+  }
+
+  async run<T>(writing: boolean, work: (tx: Prisma.TransactionClient) => Promise<T>) {
+    return this.prisma.$transaction(async (tx) => {
+      if (writing) await lock(tx)
+      return work(tx)
+    }, { isolationLevel: writing ? 'ReadCommitted' : 'RepeatableRead', timeout: 15000 })
+  }
+
+  async save(tx: Prisma.TransactionClient, before: MaintenanceState, after: MaintenanceState, revocations: Set<string>) {
+    for (const payload of changedRows(before.users, after.users)) {
+      await tx.maintenanceAccount.upsert({
+        where: { id: payload.id }, update: { payload }, create: { id: payload.id, payload },
+      })
+    }
+    for (const payload of changedRows(before.repairs, after.repairs)) {
+      await tx.maintenanceOrder.upsert({
+        where: { id: payload.id }, update: { payload }, create: { id: payload.id, payload },
+      })
+    }
+    const deletedOrders = missingKeys(before.repairs.map(({ id }) => id), after.repairs.map(({ id }) => id))
+    if (deletedOrders.length) {
+      await tx.maintenanceOrder.updateMany({ where: { id: { in: deletedOrders } }, data: { deletedAt: new Date() } })
+    }
+    for (const [month, payload] of Object.entries(after.attendance)) {
+      if (JSON.stringify(payload) === JSON.stringify(before.attendance[month])) continue
+      await tx.maintenanceAttendance.upsert({ where: { month }, create: { month, payload }, update: { payload } })
+    }
+    const clearedMonths = missingKeys(Object.keys(before.attendance), Object.keys(after.attendance))
+    if (clearedMonths.length) await tx.maintenanceAttendance.deleteMany({ where: { month: { in: clearedMonths } } })
+
+    const removedSessions = missingKeys(Object.keys(before.sessions), Object.keys(after.sessions))
+    const nextSessions = Object.entries(after.sessions).filter(([digest]) => !before.sessions[digest])
+    if (removedSessions.length || revocations.size || nextSessions.length) {
+      await tx.maintenanceSession.deleteMany({ where: { OR: [
+        { digest: { in: removedSessions } },
+        { userId: { in: [...revocations] } },
+        { expiresAt: { lte: new Date() } },
+      ] } })
+    }
+    if (nextSessions.length) {
+      await tx.maintenanceSession.createMany({ data: nextSessions.map(([digest, session]) => ({
+        digest, userId: session.userId, createdAt: new Date(session.createdAt),
+        expiresAt: new Date(session.createdAt + sessionMaxAge),
+      })) })
+    }
+  }
+
+  async import(digest: string, data: MaintenanceSnapshot) {
+    return this.run(true, async (tx) => {
+      if (await tx.maintenanceImport.findUnique({ where: { digest } })) return 'already-imported' as const
+      const counts = await Promise.all([
+        tx.maintenanceAccount.count(), tx.maintenanceOrder.count(), tx.maintenanceAttendance.count(),
+      ])
+      if (counts.some(Boolean)) throw new Error('维护平台已有数据，请用空库导入新快照')
+      await tx.maintenanceAccount.createMany({
+        data: data.users.map((payload, position) => ({ id: payload.id, payload, position: BigInt(position + 1) })),
+      })
+      await tx.maintenanceOrder.createMany({
+        data: data.repairs.map((payload, position) => ({ id: payload.id, payload, position: BigInt(position + 1) })),
+      })
+      await tx.$queryRaw`SELECT setval(pg_get_serial_sequence('maintenance_accounts', 'position'),
+        GREATEST(${data.users.length}::bigint, 1), ${data.users.length > 0})::text`
+      await tx.$queryRaw`SELECT setval(pg_get_serial_sequence('maintenance_orders', 'position'),
+        GREATEST(${data.repairs.length}::bigint, 1), ${data.repairs.length > 0})::text`
+      await tx.maintenanceAttendance.createMany({
+        data: Object.entries(data.attendance).map(([month, payload]) => ({ month, payload })),
+      })
+      await tx.maintenanceImport.create({ data: { digest } })
+      return 'imported' as const
+    })
+  }
+}
+
+function changedRows(before: MaintenanceRow[], after: MaintenanceRow[]) {
+  const previous = new Map(before.map((row) => [row.id, row]))
+  return after.filter((row) => JSON.stringify(previous.get(row.id)) !== JSON.stringify(row))
+}
+
+function missingKeys(before: string[], after: string[]) {
+  const keys = new Set(after)
+  return before.filter((key) => !keys.has(key))
+}

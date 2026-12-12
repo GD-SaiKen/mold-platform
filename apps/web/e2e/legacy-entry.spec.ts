@@ -17,8 +17,8 @@ test('original pages share the session and retain their navigation', async ({ pa
   await page.getByRole('button', { name: '考核数据' }).click()
   await expect(page.getByRole('button', { name: '导出月度' })).toBeVisible()
 
-  await page.goto('/repair.html')
-  await expect(page).toHaveURL(/\/repair\.html$/)
+  await page.goto('/repair-tracker.html')
+  await expect(page).toHaveURL(/\/repair-tracker\.html$/)
   await expect(page.getByRole('button', { name: '我的待办' })).toBeVisible()
   await page.getByRole('button', { name: /新开修模单/ }).click()
   await expect(page.locator('#n_partNo')).toBeVisible()
@@ -28,7 +28,7 @@ test('original pages share the session and retain their navigation', async ({ pa
   await expect(page.getByRole('heading', { name: /三大达成率/ })).toBeVisible()
   await page.getByRole('link', { name: '新模平台' }).click()
   await expect(page.getByRole('button', { name: '我的任务' })).toBeVisible()
-  await page.goto('/repair')
+  await page.goto('/repair-tracker.html')
   await expect(page.getByRole('button', { name: '全部台账' })).toBeVisible()
   await page.getByRole('button', { name: '退出', exact: true }).click()
   await expect(page.getByRole('heading', { name: '旧模维修 · 台账与填报' })).toBeVisible()
@@ -83,7 +83,7 @@ test('original mold cards support versioned stage edits and downloads', async ({
 
 test('original repair form opens and fills an order without adding a mold field', async ({ page }) => {
   const defect = '原版报修验收 ' + crypto.randomUUID().slice(0, 8)
-  await page.goto('/repair.html')
+  await page.goto('/repair-tracker.html')
   await signInOriginal(page, 'e2e-reporter')
   await page.getByRole('button', { name: /新开修模单/ }).click()
   await page.locator('#n_defect').fill(defect)
@@ -92,7 +92,7 @@ test('original repair form opens and fills an order without adding a mold field'
     page.getByRole('button', { name: /提交开单/ }).click())
   expect(order.moldNo).toBe(order.no)
   await expect(page.locator('#f_remark')).toHaveValue('保留原备注')
-  await page.goto('/repair')
+  await page.goto('/repair-tracker.html')
   await page.getByRole('button', { name: '退出', exact: true }).click()
   await signInOriginal(page, 'e2e-team')
   await page.getByRole('button', { name: '全部台账' }).click()

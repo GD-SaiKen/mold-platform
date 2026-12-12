@@ -7,5 +7,7 @@ import { UsersModule } from '@/modules/users/users.module'
 import { AgentModule } from '@/modules/agent/agent.module'
 import { RepairsModule } from '@/modules/repairs/repairs.module'
 
-@Module({ imports: [PrismaModule, AuthModule, UsersModule, MoldsModule, RepairsModule, AgentModule], controllers: [ProbeController] })
+import { MaintenanceModule } from '@/modules/maintenance/maintenance.module'
+
+@Module({ imports: [PrismaModule, AuthModule, UsersModule, MoldsModule, RepairsModule, MaintenanceModule, AgentModule], controllers: [ProbeController] })
 export class AppModule {}

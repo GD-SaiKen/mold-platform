@@ -7,7 +7,7 @@ import { dateString, dateValue } from '@/common/time/date-field'
 import { AuditService } from '@/modules/audit/audit.service'
 import type { CurrentUserVo } from '@/modules/auth/vo/current-user.vo'
 import { UsersService } from '@/modules/users/users.service'
-import type { Prisma } from '@/generated/prisma/client'
+import { Prisma } from '@/generated/prisma/client'
 import type { CreateMoldDto, MoldQueryDto, PatchMoldDto, PatchStageDto } from './dto/molds.dto'
 import { moldDetail, moldSummary } from './mold-projection'
 import { StageCompletionEventsRepository } from './persistence/stage-completion-events.repository'
@@ -31,7 +31,7 @@ export class MoldsService {
   }
 
   async board(actor: CurrentUserVo, query: MoldQueryDto, today = businessDate(new Date())) {
-    const [rows, total] = await this.repository.list(query, actor.id)
+    const [rows, total] = await this.repository.list(query, actor.id, true)
     return { list: rows.map((mold) => moldDetail(mold, actor, today)), total, page: query.page, pageSize: query.pageSize }
   }
 
@@ -134,6 +134,11 @@ export class MoldsService {
         changes[field] = { from: dateString(stage[field]), to: input[field]! }
         data[field] = dateValue(input[field]!)
       }
+    }
+    if (stage.legacyDateInfo && typeof stage.legacyDateInfo === 'object' && !Array.isArray(stage.legacyDateInfo)) {
+      const remaining = Object.fromEntries(Object.entries(stage.legacyDateInfo)
+        .filter(([field]) => !fields.some((updated) => updated === field)))
+      data.legacyDateInfo = Object.keys(remaining).length ? remaining as Prisma.InputJsonObject : Prisma.DbNull
     }
     const now = new Date()
     await tx.moldStage.update({ where: { id: stage.id }, data: {

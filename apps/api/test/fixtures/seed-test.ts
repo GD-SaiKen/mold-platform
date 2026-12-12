@@ -26,6 +26,17 @@ it('seeds synthetic users in the browser test database', async () => {
       await prisma.session.deleteMany({ where: { userId: id } })
     }
     expect(await prisma.user.count({ where: { username: { in: accounts.map(({ username }) => username) } } })).toBe(accounts.length)
+    for (const account of [
+      { id: 'e2e-maintenance-admin', admin: true, site: '注塑', title: '主管' },
+      { id: 'e2e-maintenance-reader', admin: false, site: '压铸', title: '员工' },
+    ]) {
+      const payload = { ...account, username: account.id, passwordHash, name: account.id,
+        role: account.title, roles: [], dept: '制造工程' }
+      await prisma.maintenanceAccount.upsert({
+        where: { id: account.id }, create: { id: account.id, payload }, update: { payload },
+      })
+      await prisma.maintenanceSession.deleteMany({ where: { userId: account.id } })
+    }
   } finally {
     await prisma.$disconnect()
   }

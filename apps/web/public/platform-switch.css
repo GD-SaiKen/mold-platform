@@ -1,0 +1,23 @@
+.platform-switch {
+  position: fixed;
+  z-index: 9;
+  bottom: max(8px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 20px;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  padding: 7px 14px;
+  border: 1px solid #e3e1d9;
+  border-radius: 8px;
+  background: #fff;
+  color: #596675;
+  font-size: 12px;
+  text-align: center;
+}
+
+.platform-switch a { color: #185fa5; }
+.platform-switch [aria-current] { font-weight: 600; }

@@ -43,7 +43,7 @@ const authView = createAuthView(app, {
   title: '新模进度填报平台',
   usernameHint: '姓名（如：罗贻良）',
   loginHint: '电脑 / 手机均可使用 · 初始密码 123456',
-  passwordHint: '新密码（至少 8 位，不能用 123456）',
+  passwordHint: '新密码（至少 6 位，不能用 123456）',
   onUser(user){ me = user; render(); },
   onError: reportError,
   toast,
@@ -148,7 +148,7 @@ function achCalc(molds){
   (molds || []).forEach(m => {
     (m.stages || []).forEach(s => {
       if (!stageDefs[s.code]) stageDefs[s.code] = { name: s.name, role: s.role };
-      const p = String(s.planDate || '').trim(), c = String(s.completeDate || '').trim();
+      const p = data.originalDate(s, 'planDate').trim(), c = data.originalDate(s, 'completeDate').trim();
       if (s.code === 'S90' && !isFullDate(p)) {
         if (!p && !s.invalidPlan) noPlan++; else textPlan++;
         if (isFullDate(c)) doneNoPlan++;
@@ -484,7 +484,7 @@ async function openMold(id){
     const myFG = me.fieldGrants || {};
     const rows = STAGE_ROLE_ORDER.map(code=>{
       const s = m.stages.find(x=>x.code===code); if(!s) return '';
-      const delayed = s.planDate && !s.completeDate && s.planDate < today && s.progress<100;
+      const delayed = data.isOriginalStageDelayed(s, today);
       const ed = s.writableFields.length > 0;
       const cf = (field) => s.writableFields.includes(field);
       return `<div class="stage-row">
@@ -496,7 +496,7 @@ async function openMold(id){
           <span class="fld pf"><input type="number" min="0" max="100" id="g_${code}" value="${s.progress}" ${cf('progress')?'':'disabled'} title="达成率%"><em>达成率%</em></span>
           ${ed?`<button class="btn" style="padding:6px 12px;font-size:13px;align-self:center" data-click="saveStage" data-value="${esc(id)}" data-extra="${esc(code)}">保存</button>`:''}
         </div>
-        ${delayed?'<div class="dl">⚠ 已延期：计划 '+s.planDate+' 逾期未完成</div>':''}
+        ${delayed?'<div class="dl">⚠ 已延期：计划 '+esc(data.originalDate(s, 'planDate'))+' 逾期未完成</div>':''}
         <span class="saved" id="ok_${code}"></span>
       </div>`;
     }).join('');
@@ -509,7 +509,7 @@ async function openMold(id){
         <div class="field"><label>成型料</label><input id="e_material" value="${esc(m.material)}"></div>
         <div class="field"><label>品名</label><input id="e_pn" value="${esc(m.productName)}"></div>
         <div class="field" style="grid-column:1/-1"><label>备注</label><textarea id="e_remark" rows="3">${esc(m.remark)}</textarea></div>
-        <div class="field"><label>状态</label><select id="e_status">${['在制', ...(m.status === '已完工' ? ['已完工'] : []), '已交付', '封存', '报废'].map(x=>`<option ${m.status===x?'selected':''}>${x}</option>`).join('')}</select></div>
+        <div class="field"><label>状态</label><select id="e_status">${['在制','已交付','封存','报废'].map(x=>`<option ${m.status===x?'selected':''}>${x}</option>`).join('')}</select></div>
         <div class="field"><label>开发</label><input id="e_a1" value="${esc(m.assignments['开发'])}"></div>
         <div class="field"><label>模设计</label><input id="e_a2" value="${esc(m.assignments['模设计'])}"></div>
         <div class="field"><label>模编程</label><input id="e_a3" value="${esc(m.assignments['模编程'])}"></div>
@@ -582,7 +582,8 @@ async function delMold(id){
 async function showNewMold(){
   const people = await session.userOptions();
   const sel = (id,label)=>{
-    const opts = ['<option value="">未分配</option>'].concat(people.filter(x=>x.roles.includes(label)).map(x=>`<option>${esc(x.displayName)}</option>`));
+    const opts = ['<option value="">未分配</option>'].concat(people.sort(data.sourcePosition)
+      .filter(x=>(x.legacyRole ?? x.roles[0]) === label).map(x=>`<option>${esc(x.displayName)}</option>`));
     return `<div class="field"><label>${label}</label><select id="n_${id}">${opts.join('')}</select></div>`;
   };
   app.innerHTML = `<header><h1>新增模具</h1><div class="u"><button data-click="render">返回</button></div></header>

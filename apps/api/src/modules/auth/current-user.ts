@@ -8,6 +8,8 @@ export const currentUserSelect = {
   username: true,
   displayName: true,
   roles: true,
+  legacyRole: true,
+  legacyPosition: true,
   mustChangePassword: true,
   admin: true,
   canCreateMolds: true,
@@ -32,6 +34,8 @@ export function mapCurrentUser(user: UserRecord): CurrentUserVo {
     username: user.username,
     displayName: user.displayName,
     roles: user.roles,
+    legacyRole: user.legacyRole ?? (user.admin ? '管理员' : user.roles[0]),
+    legacyPosition: user.legacyPosition ?? undefined,
     mustChangePassword: user.mustChangePassword,
     permissions: {
       admin: user.admin,

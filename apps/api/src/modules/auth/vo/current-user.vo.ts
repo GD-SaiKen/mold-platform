@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger'
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
 
 export class UserPermissionsVo {
   @ApiProperty() admin!: boolean
@@ -15,6 +15,8 @@ export class CurrentUserVo {
   @ApiProperty() username!: string
   @ApiProperty() displayName!: string
   @ApiProperty({ type: [String] }) roles?: string[]
+  @ApiPropertyOptional() legacyRole?: string
+  @ApiPropertyOptional() legacyPosition?: number
   @ApiProperty() mustChangePassword!: boolean
   @ApiProperty({ type: UserPermissionsVo }) permissions!: UserPermissionsVo
 }

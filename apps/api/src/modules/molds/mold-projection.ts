@@ -37,6 +37,9 @@ export function moldDetail(mold: MoldRecord, current: CurrentUserVo, today: stri
       completeDate: dateString(stage.completeDate), delayed: stageDelayed(stage, today),
       updatedBy: stage.updatedByName, reportedAt: stage.reportedAt?.toISOString() ?? null,
       invalidPlan: !stage.planDate && !!(stage.legacyDateInfo && typeof stage.legacyDateInfo === 'object' && 'planDate' in stage.legacyDateInfo),
+      legacyDates: stage.legacyDateInfo && typeof stage.legacyDateInfo === 'object' && !Array.isArray(stage.legacyDateInfo)
+        ? Object.fromEntries(Object.entries(stage.legacyDateInfo).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+        : undefined,
       writableFields: writableStageFields(current.permissions, stage),
     })),
   }

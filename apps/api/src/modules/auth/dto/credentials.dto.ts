@@ -25,3 +25,11 @@ export class ChangePasswordDto {
   @MaxLength(72)
   newPassword!: string
 }
+
+export class LegacyChangePasswordDto extends ChangePasswordDto {
+  @ApiProperty({ writeOnly: true, minLength: 6, maxLength: 72 })
+  @IsString()
+  @MinLength(6)
+  @MaxLength(72)
+  declare newPassword: string
+}

@@ -89,7 +89,7 @@ export function mapLegacySnapshot(snapshot: LegacySnapshot) {
       errors.push({ entity, sourceId: id, field: 'grants', reason: 'unverified-authorization' })
     }
     users.push({
-      id, username, displayName, passwordHash, legacySalt, mustChangePassword: row.mustChangePwd === true,
+      id, username, displayName, passwordHash, legacySalt, legacyRole: text(row.role) || null, legacyPosition: sourceOrder, mustChangePassword: row.mustChangePwd === true,
       roles: Array.isArray(row.roles) ? row.roles.filter((item): item is string => typeof item === 'string') : [text(row.role)].filter(Boolean),
       admin: row.admin === true, canCreateMolds: row.canCreateMolds === true,
       repairTeam: row.repairTeam === true, repairLeader: row.repairLeader === true,
@@ -112,7 +112,7 @@ export function mapLegacySnapshot(snapshot: LegacySnapshot) {
     }
     molds.push({
       id, code, species: text(row.species), category: text(row.category), partNo: text(row.partNo),
-      material: text(row.material), productName: text(row.productName), remark: text(row.remark), status,
+      material: text(row.material), productName: text(row.productName), remark: text(row.remark ?? row.customer), status, legacyPosition: sourceOrder,
       products: Array.isArray(row.products) ? row.products : undefined, customer: text(row.customer) || null,
       sourceSheet: text(row.sourceSheet) || null, createdAt: timestamp(row.createdAt), updatedAt: timestamp(row.updatedAt),
     })
@@ -138,7 +138,8 @@ export function mapLegacySnapshot(snapshot: LegacySnapshot) {
       const planDate = date('moldStage', sourceId, 'planDate', stage.planDate)
       const startDate = date('moldStage', sourceId, 'startDate', stage.startDate)
       const completeDate = date('moldStage', sourceId, 'completeDate', stage.completeDate)
-      const legacyDateInfo = Object.fromEntries(anomalies.slice(before).map(({ field }) => [field, true]))
+      const legacyDateInfo = Object.fromEntries(anomalies.slice(before).map(({ field, raw }) =>
+        [field, typeof raw === 'string' ? raw : true]))
       const updatedByName = text(stage.updatedBy)
       stages.push({
         ...definition, id: targetId, moldId: id, planDate, startDate, completeDate, progress: Number(stage.progress),

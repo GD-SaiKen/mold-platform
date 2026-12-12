@@ -2,6 +2,8 @@ import type { CurrentUser } from './auth'
 import { request, type Page } from '@/utils/request'
 
 export interface UserOption {
+  legacyRole?: string | null
+  legacyPosition?: number | null
   id: string
   displayName: string
   roles: string[]

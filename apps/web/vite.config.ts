@@ -3,11 +3,12 @@ import vue from '@vitejs/plugin-vue'
 import { defineConfig, type Connect, type Plugin } from 'vite'
 
 const htmlEntry: Connect.NextHandleFunction = (req, _res, next) => {
-  if (req.url && (req.method === 'GET' || req.method === 'HEAD') && req.headers.accept?.includes('text/html')) {
+  if (req.url && (req.method === 'GET' || req.method === 'HEAD')) {
     const url = new URL(req.url, 'http://localhost')
-    if (url.pathname === '/repair' || url.pathname === '/repair/') {
-      req.url = '/repair.html' + url.search
-    } else if (url.pathname !== '/' && !url.pathname.startsWith('/api/') && !url.pathname.includes('.')) {
+    if (['/repair', '/repair/', '/repair.html'].includes(url.pathname)) {
+      req.url = '/maintenance/maintenance.html' + url.search
+    } else if (req.headers.accept?.includes('text/html') && url.pathname !== '/' &&
+      !url.pathname.startsWith('/api/') && !url.pathname.includes('.')) {
       req.url = '/workspace.html' + url.search
     }
   }
@@ -24,7 +25,7 @@ export default defineConfig({
   plugins: [vue(), pageEntries],
   build: {
     rollupOptions: {
-      input: ['index.html', 'repair.html', 'workspace.html'].map((file) => fileURLToPath(new URL(file, import.meta.url))),
+      input: ['index.html', 'repair-tracker.html', 'workspace.html'].map((file) => fileURLToPath(new URL(file, import.meta.url))),
     },
   },
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },

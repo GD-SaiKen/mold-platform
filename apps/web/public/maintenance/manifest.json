@@ -1,0 +1,17 @@
+{
+  "name": "生产模具维护平台",
+  "short_name": "模具维护",
+  "description": "开单 · 接单 · 维修 · 试模确认 · 结案追溯",
+  "lang": "zh-CN",
+  "start_url": "/repair.html",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#185FA5",
+  "background_color": "#F5F4F0",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

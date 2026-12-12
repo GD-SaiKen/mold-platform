@@ -13,8 +13,22 @@ async function main() {
     snapshot: { type: 'string' }, mode: { type: 'string' }, 'as-of': { type: 'string' }, report: { type: 'string' },
   } })
   const { snapshot, mode, report, 'as-of': asOf } = values
+  if (snapshot && mode === 'align-presentation') {
+    const { snapshot: { users } } = await readLegacySnapshot(snapshot)
+    const prisma = new PrismaService()
+    try {
+      const roles = users.filter((row): row is typeof row & { id: string; username: string; role: string } =>
+        typeof row.id === 'string' && typeof row.username === 'string' && typeof row.role === 'string')
+      const result = await prisma.$transaction(roles.map(({ id, username, role }) =>
+        prisma.user.updateMany({ where: { id, username, legacyPosition: { not: null } }, data: { legacyRole: role } })))
+      console.log(JSON.stringify({ status: 'presentation-aligned', users: result.reduce((total, { count }) => total + count, 0) }))
+    } finally {
+      await prisma.$disconnect()
+    }
+    return
+  }
   if (!snapshot || !report || !asOf || !isBusinessDate(asOf) || (mode !== 'check' && mode !== 'apply')) {
-    throw new Error('参数格式为 --snapshot <路径> --mode check|apply --as-of YYYY-MM-DD --report <路径>')
+    throw new Error('参数格式为 --snapshot <路径> --mode check|apply --as-of YYYY-MM-DD --report <路径>，或 --snapshot <路径> --mode align-presentation')
   }
   if (resolve(snapshot).toLowerCase() === resolve(report).toLowerCase()) throw new Error('报告路径须与快照路径不同')
   const input = await readLegacySnapshot(snapshot)

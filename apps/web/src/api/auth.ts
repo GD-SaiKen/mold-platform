@@ -14,6 +14,8 @@ export interface CurrentUser {
   displayName: string
   username: string
   roles?: string[]
+  legacyRole?: string
+  legacyPosition?: number
   mustChangePassword: boolean
   permissions: UserPermissions
 }

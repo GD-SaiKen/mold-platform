@@ -20,6 +20,7 @@ export interface MoldStage {
   reportedAt: string | null
   writableFields: StageField[]
   invalidPlan?: boolean
+  legacyDates?: Record<string, string>
 }
 
 export interface MoldAssignment {

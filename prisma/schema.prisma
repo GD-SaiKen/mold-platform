@@ -27,6 +27,8 @@ model User {
   employeeNo             String?   @map("employee_no")
   department             String?
   title                  String?
+  legacyRole             String?   @map("legacy_role")
+  legacyPosition         Int?      @map("legacy_position")
   enabled                Boolean   @default(true)
   sessions               Session[]
   mcpIdentities          McpIdentity[]
@@ -182,6 +184,7 @@ model Mold {
   products     Json?
   customer     String?
   sourceSheet  String?          @map("source_sheet")
+  legacyPosition Int?           @map("legacy_position")
   delFlag      Int              @default(0) @map("del_flag")
   version      Int              @default(1)
   createBy     String?          @map("create_by")
@@ -324,4 +327,50 @@ model LegacyAnomaly {
 
   @@id([digest, entity, sourceId, field])
   @@map("legacy_anomalies")
+}
+
+/// The 3100 platform preserves its own account, site and permission fields.
+model MaintenanceAccount {
+  id       String @id
+  position BigInt @unique @default(autoincrement())
+  payload  Json
+  sessions MaintenanceSession[]
+
+  @@map("maintenance_accounts")
+}
+
+/// A legacy maintenance order keeps its original fields, date tokens and activity log.
+model MaintenanceOrder {
+  id        String    @id
+  position  BigInt    @unique @default(autoincrement())
+  payload   Json
+  deletedAt DateTime? @db.Timestamptz(3) @map("deleted_at")
+
+  @@map("maintenance_orders")
+}
+
+model MaintenanceAttendance {
+  month   String @id
+  payload Json
+
+  @@map("maintenance_attendance")
+}
+
+model MaintenanceSession {
+  digest    String   @id
+  userId    String   @map("user_id")
+  createdAt DateTime @db.Timestamptz(3) @map("created_at")
+  expiresAt DateTime @db.Timestamptz(3) @map("expires_at")
+  user      MaintenanceAccount @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("maintenance_sessions")
+}
+
+model MaintenanceImport {
+  digest     String   @id
+  importedAt DateTime @default(now()) @db.Timestamptz(3) @map("imported_at")
+
+  @@map("maintenance_imports")
 }

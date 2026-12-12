@@ -5,7 +5,7 @@ import { ApiWrappedResponse } from '@/common/http/api-wrapped-response'
 import { OkVo } from '@/common/http/operation-result.vo'
 import { AuthService, sessionMaxAge } from './auth.service'
 import { CurrentUser, type SessionRequest } from './current-user'
-import { ChangePasswordDto, LoginDto } from './dto/credentials.dto'
+import { ChangePasswordDto, LegacyChangePasswordDto, LoginDto } from './dto/credentials.dto'
 import { SessionAccess, sessionCookie } from './session.guard'
 import { CurrentUserVo } from './vo/current-user.vo'
 
@@ -50,6 +50,16 @@ export class AuthController {
   async changePassword(@CurrentUser() user: CurrentUserVo, @Body() input: ChangePasswordDto,
     @Res({ passthrough: true }) response: Response) {
     const result = await this.auth.changePassword(user, input)
+    response.clearCookie(sessionCookie, cookieOptions())
+    return result
+  }
+
+  @Post('legacy-change-password')
+  @SessionAccess('password-change')
+  @ApiWrappedResponse(OkVo)
+  async legacyChangePassword(@CurrentUser() user: CurrentUserVo, @Body() input: LegacyChangePasswordDto,
+    @Res({ passthrough: true }) response: Response) {
+    const result = await this.auth.changePassword(user, input, true)
     response.clearCookie(sessionCookie, cookieOptions())
     return result
   }

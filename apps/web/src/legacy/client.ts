@@ -27,7 +27,7 @@ export async function readPages<T>(url: string, params?: object, maxPages = Infi
 }
 
 function displayUser(user: CurrentUser) {
-  return { ...user.permissions, id: user.id, username: user.username, name: user.displayName, role: user.roles?.[0] ?? '',
+  return { ...user.permissions, id: user.id, username: user.username, name: user.displayName, role: user.legacyRole ?? user.roles?.[0] ?? '',
     mustChangePwd: user.mustChangePassword }
 }
 
@@ -47,7 +47,7 @@ export async function login(username: string, password: string) {
 }
 
 export async function changePassword(username: string, oldPassword: string, newPassword: string) {
-  await write('POST', '/auth/change-password', { oldPassword, newPassword })
+  await write('POST', '/auth/legacy-change-password', { oldPassword, newPassword })
   return login(username, newPassword)
 }
 
