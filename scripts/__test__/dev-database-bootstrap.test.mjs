@@ -83,6 +83,7 @@ test('runMigrations executes prisma migrate deploy from the repository root', ()
   let invocation
   const result = runMigrations({
     repoRoot: 'C:\\repo',
+    prismaCliPath: 'C:\\repo\\node_modules\\prisma\\build\\index.js',
     env: { DATABASE_URL: 'postgresql://postgres:1234@localhost:5432/mold_platform' },
     spawnSyncImpl: (command, args, options) => {
       invocation = { command, args, options }
@@ -93,8 +94,13 @@ test('runMigrations executes prisma migrate deploy from the repository root', ()
 
   assert.deepEqual(result, { migrated: true })
   assert.equal(invocation.options.cwd, 'C:\\repo')
-  assert.deepEqual(invocation.args, ['exec', 'prisma', 'migrate', 'deploy', '--config', 'prisma.config.ts'])
+  assert.equal(invocation.command, process.execPath)
+  assert.deepEqual(invocation.args, [
+    'C:\\repo\\node_modules\\prisma\\build\\index.js',
+    'migrate', 'deploy', '--config', 'prisma.config.ts',
+  ])
   assert.equal(invocation.options.env.DATABASE_URL, 'postgresql://postgres:1234@localhost:5432/mold_platform')
+  assert.equal(invocation.options.shell, false)
 })
 
 test('runMigrations stops startup when prisma migrate deploy fails', () => {

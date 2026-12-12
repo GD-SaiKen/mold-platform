@@ -2,6 +2,7 @@
   "name": "@mold-platform/api",
   "private": true,
   "scripts": {
+    "predev": "node ../../scripts/dev-database-bootstrap.mjs",
     "dev": "nest start --watch",
     "lint": "tsc --noEmit",
     "build": "nest build",

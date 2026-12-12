@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process'
+import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -6,7 +7,9 @@ import { config } from 'dotenv'
 import pg from 'pg'
 
 const { Client } = pg
+const require = createRequire(import.meta.url)
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const prismaCliPath = require.resolve('prisma/build/index.js')
 const supportedProtocols = new Set(['postgres:', 'postgresql:'])
 
 export function databaseTarget(databaseUrl) {
@@ -62,18 +65,19 @@ export async function ensureDatabase({
 
 export function runMigrations({
   repoRoot: root = repoRoot,
+  prismaCliPath: cliPath = prismaCliPath,
   env = process.env,
   spawnSyncImpl = spawnSync,
   log = console.log,
 } = {}) {
   log('[dev] 应用 Prisma 数据库迁移')
   const result = spawnSyncImpl(
-    'pnpm',
-    ['exec', 'prisma', 'migrate', 'deploy', '--config', 'prisma.config.ts'],
+    process.execPath,
+    [cliPath, 'migrate', 'deploy', '--config', 'prisma.config.ts'],
     {
       cwd: root,
       env,
-      shell: process.platform === 'win32',
+      shell: false,
       stdio: 'inherit',
     },
   )
