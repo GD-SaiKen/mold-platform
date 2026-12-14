@@ -1,0 +1,45 @@
+{
+  "users": [
+    {
+      "id": "maintenance-person-1",
+      "username": "maintenance-person-1",
+      "name": "维护用户一",
+      "salt": "legacy-salt-1",
+      "passwordHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "disabled": false,
+      "repairTeam": true,
+      "roles": ["维修"],
+      "compatibilityFlag": "preserved"
+    },
+    {
+      "id": "maintenance-person-2",
+      "username": "maintenance-person-2",
+      "name": "维护用户二",
+      "salt": "legacy-salt-2",
+      "passwordHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "disabled": true,
+      "repairLeader": true
+    }
+  ],
+  "repairs": [
+    {
+      "id": "maintenance-order-1",
+      "moldNo": "SYN-M01",
+      "trialDate": "2026-12-10",
+      "log": [
+        { "at": "2026-12-10T08:00:00.000Z", "by": "维护用户一", "action": "create" },
+        { "at": "2026-12-10T09:00:00.000Z", "by": "维护用户二", "action": "assign" }
+      ]
+    },
+    {
+      "id": "maintenance-order-2",
+      "moldNo": "SYN-M02",
+      "log": [
+        { "at": "2026-12-11T08:00:00.000Z", "by": "维护用户一", "action": "close" }
+      ]
+    }
+  ],
+  "attendance": {
+    "2026-12": { "rows": [{ "userId": "maintenance-person-1", "days": 20 }] }
+  }
+}
