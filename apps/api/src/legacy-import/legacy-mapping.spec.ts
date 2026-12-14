@@ -25,3 +25,47 @@ it('reports duplicate business IDs and unverified grants as blockers', () => {
   })
   expect(result.errors).toHaveLength(2)
 })
+
+it('uses replacement credentials without validating legacy hashes', () => {
+  const result = mapLegacySnapshot({
+    users: [{ ...legacyUser('a'), salt: '', passwordHash: 'invalid', mustChangePwd: true }],
+    molds: [],
+    repairs: [],
+  }, { replacementPasswordHashes: new Map([['a', 'replacement-hash-a']]) })
+
+  expect(result.errors).not.toContainEqual(expect.objectContaining({ reason: 'invalid-legacy-hash' }))
+  expect(result.users[0]).toMatchObject({
+    passwordHash: 'replacement-hash-a',
+    legacySalt: null,
+    mustChangePassword: false,
+  })
+})
+
+it('blocks replacement when a user has no replacement hash', () => {
+  const result = mapLegacySnapshot({
+    users: [legacyUser('a'), legacyUser('b')],
+    molds: [],
+    repairs: [],
+  }, { replacementPasswordHashes: new Map([['a', 'replacement-hash-a']]) })
+
+  expect(result.errors).toContainEqual({
+    entity: 'user',
+    sourceId: 'b',
+    field: 'credential',
+    reason: 'missing-replacement-hash',
+  })
+})
+
+it('still validates legacy credentials when replacement is not requested', () => {
+  const result = mapLegacySnapshot({
+    users: [{ ...legacyUser('a'), salt: '', passwordHash: 'invalid' }],
+    molds: [],
+    repairs: [],
+  })
+
+  expect(result.errors).toContainEqual(expect.objectContaining({
+    sourceId: 'a',
+    field: 'credential',
+    reason: 'invalid-legacy-hash',
+  }))
+})

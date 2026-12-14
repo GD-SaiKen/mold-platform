@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+﻿import { randomUUID } from 'node:crypto'
 import { isBusinessDate } from '@/common/time/business-date'
 import { dateValue } from '@/common/time/date-field'
 import type { Prisma } from '@/generated/prisma/client'
@@ -18,7 +18,11 @@ const timestamp = (value: unknown) => typeof value === 'string' && value && Numb
 const has = (values: readonly string[], value: unknown): value is string => typeof value === 'string' && values.includes(value)
 const permissionFlags = ['admin', 'canCreateMolds', 'repairTeam', 'repairLeader'] as const
 
-export function mapLegacySnapshot(snapshot: LegacySnapshot) {
+export interface LegacyMappingOptions {
+  replacementPasswordHashes?: ReadonlyMap<string, string>
+}
+
+export function mapLegacySnapshot(snapshot: LegacySnapshot, options: LegacyMappingOptions = {}) {
   const errors: ImportIssue[] = []
   const identityReview: ImportIssue[] = []
   const deltas: ImportIssue[] = []
@@ -71,9 +75,13 @@ export function mapLegacySnapshot(snapshot: LegacySnapshot) {
     const entity = 'user'
     if (!unique(entity, id || String(sourceOrder), 'id', id) || !unique(entity, id, 'username', username)) continue
     if (!displayName.trim()) errors.push({ entity, sourceId: id, field: 'name', reason: 'required' })
-    const passwordHash = text(row.passwordHash)
-    const legacySalt = text(row.salt)
-    if (!legacySalt || !/^[a-f0-9]{64}$/i.test(passwordHash)) {
+    const replacementPasswordHashes = options.replacementPasswordHashes
+    const replacementPasswordHash = replacementPasswordHashes?.get(id)
+    const passwordHash = replacementPasswordHashes ? replacementPasswordHash ?? '' : text(row.passwordHash)
+    const legacySalt = replacementPasswordHashes ? null : text(row.salt)
+    if (replacementPasswordHashes && !replacementPasswordHash) {
+      errors.push({ entity, sourceId: id, field: 'credential', reason: 'missing-replacement-hash' })
+    } else if (!replacementPasswordHashes && (!legacySalt || !/^[a-f0-9]{64}$/i.test(passwordHash))) {
       errors.push({ entity, sourceId: id, field: 'credential', reason: 'invalid-legacy-hash' })
     }
     for (const field of permissionFlags) if (row[field] !== undefined && typeof row[field] !== 'boolean') {
@@ -89,7 +97,7 @@ export function mapLegacySnapshot(snapshot: LegacySnapshot) {
       errors.push({ entity, sourceId: id, field: 'grants', reason: 'unverified-authorization' })
     }
     users.push({
-      id, username, displayName, passwordHash, legacySalt, legacyRole: text(row.role) || null, legacyPosition: sourceOrder, mustChangePassword: row.mustChangePwd === true,
+      id, username, displayName, passwordHash, legacySalt, legacyRole: text(row.role) || null, legacyPosition: sourceOrder, mustChangePassword: replacementPasswordHashes ? false : row.mustChangePwd === true,
       roles: Array.isArray(row.roles) ? row.roles.filter((item): item is string => typeof item === 'string') : [text(row.role)].filter(Boolean),
       admin: row.admin === true, canCreateMolds: row.canCreateMolds === true,
       repairTeam: row.repairTeam === true, repairLeader: row.repairLeader === true,
@@ -224,3 +232,4 @@ export function mapLegacySnapshot(snapshot: LegacySnapshot) {
 }
 
 export type ImportData = ReturnType<typeof mapLegacySnapshot>
+
