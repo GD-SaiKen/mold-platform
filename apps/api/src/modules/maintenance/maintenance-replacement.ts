@@ -45,13 +45,11 @@ export function reconcileMaintenance(data: MaintenanceSnapshot) {
 export async function collectMaintenanceReplacementBackup(
   tx: Prisma.TransactionClient,
 ): Promise<MaintenanceReplacementBackup> {
-  const [storedAccounts, orders, attendance, sessions, imports] = await Promise.all([
-    tx.maintenanceAccount.findMany({ orderBy: { position: 'asc' } }),
-    tx.maintenanceOrder.findMany({ orderBy: { position: 'asc' } }),
-    tx.maintenanceAttendance.findMany({ orderBy: { month: 'asc' } }),
-    tx.maintenanceSession.count(),
-    tx.maintenanceImport.count(),
-  ])
+  const storedAccounts = await tx.maintenanceAccount.findMany({ orderBy: { position: 'asc' } })
+  const orders = await tx.maintenanceOrder.findMany({ orderBy: { position: 'asc' } })
+  const attendance = await tx.maintenanceAttendance.findMany({ orderBy: { month: 'asc' } })
+  const sessions = await tx.maintenanceSession.count()
+  const imports = await tx.maintenanceImport.count()
   const accounts = storedAccounts.map(({ id, position, payload }) => {
     const { passwordHash: _passwordHash, salt: _salt, ...sanitized } = payload as MaintenanceRow
     return { id, position, payload: sanitized }

@@ -22,28 +22,22 @@ export interface LegacyReplacementBackup {
 export async function collectLegacyReplacementBackup(
   tx: Prisma.TransactionClient,
 ): Promise<LegacyReplacementBackup> {
-  const [
-    storedUsers, molds, moldAssignments, moldStages, repairOrders, repairMonthlySequences, auditLogs,
-    mcpIdentities, agentWriteProposals, agentMoldWatches, agentNotifications, moldStageCompletionEvents,
-    sessions, legacyImportBatches, legacyIdMaps, legacyAnomalies,
-  ] = await Promise.all([
-    tx.user.findMany({ orderBy: { id: 'asc' } }),
-    tx.mold.findMany({ orderBy: { id: 'asc' } }),
-    tx.moldAssignment.findMany({ orderBy: [{ moldId: 'asc' }, { role: 'asc' }] }),
-    tx.moldStage.findMany({ orderBy: { id: 'asc' } }),
-    tx.repairOrder.findMany({ orderBy: { id: 'asc' } }),
-    tx.repairMonthlySequence.findMany({ orderBy: { month: 'asc' } }),
-    tx.auditLog.findMany({ orderBy: { id: 'asc' } }),
-    tx.mcpIdentity.findMany({ orderBy: { id: 'asc' } }),
-    tx.agentWriteProposal.findMany({ orderBy: { id: 'asc' } }),
-    tx.agentMoldWatch.findMany({ orderBy: { id: 'asc' } }),
-    tx.agentNotification.findMany({ orderBy: { id: 'asc' } }),
-    tx.moldStageCompletionEvent.findMany({ orderBy: { id: 'asc' } }),
-    tx.session.count(),
-    tx.legacyImportBatch.count(),
-    tx.legacyIdMap.count(),
-    tx.legacyAnomaly.count(),
-  ])
+  const storedUsers = await tx.user.findMany({ orderBy: { id: 'asc' } })
+  const molds = await tx.mold.findMany({ orderBy: { id: 'asc' } })
+  const moldAssignments = await tx.moldAssignment.findMany({ orderBy: [{ moldId: 'asc' }, { role: 'asc' }] })
+  const moldStages = await tx.moldStage.findMany({ orderBy: { id: 'asc' } })
+  const repairOrders = await tx.repairOrder.findMany({ orderBy: { id: 'asc' } })
+  const repairMonthlySequences = await tx.repairMonthlySequence.findMany({ orderBy: { month: 'asc' } })
+  const auditLogs = await tx.auditLog.findMany({ orderBy: { id: 'asc' } })
+  const mcpIdentities = await tx.mcpIdentity.findMany({ orderBy: { id: 'asc' } })
+  const agentWriteProposals = await tx.agentWriteProposal.findMany({ orderBy: { id: 'asc' } })
+  const agentMoldWatches = await tx.agentMoldWatch.findMany({ orderBy: { id: 'asc' } })
+  const agentNotifications = await tx.agentNotification.findMany({ orderBy: { id: 'asc' } })
+  const moldStageCompletionEvents = await tx.moldStageCompletionEvent.findMany({ orderBy: { id: 'asc' } })
+  const sessions = await tx.session.count()
+  const legacyImportBatches = await tx.legacyImportBatch.count()
+  const legacyIdMaps = await tx.legacyIdMap.count()
+  const legacyAnomalies = await tx.legacyAnomaly.count()
   const users = storedUsers.map(({ passwordHash: _passwordHash, legacySalt: _legacySalt, ...user }) => user)
 
   return {

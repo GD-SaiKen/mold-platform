@@ -48,7 +48,9 @@ async function main() {
     importOptions = { mode: 'replace', writeBackup: (value) => writeExclusiveJson(resolvedBackup, value) }
   }
 
-  const { digest, data } = await readMaintenanceSnapshot(resolvedSnapshot)
+  const { digest, data } = await readMaintenanceSnapshot(resolvedSnapshot, {
+    credentialMode: mode === 'replace' ? 'replacement' : 'legacy',
+  })
   const expected = reconcileMaintenance(data)
   await mkdir(dirname(resolvedReport), { recursive: true })
   const output = await open(resolvedReport, 'wx', 0o600)

@@ -6,8 +6,6 @@ const row = z.object({ id: z.string().regex(/^[\w-]+$/) }).catchall(z.json())
 const account = row.extend({
   username: z.string().min(1),
   name: z.string().min(1),
-  salt: z.string().min(1),
-  passwordHash: z.string().regex(/^[0-9a-f]{64}$/i),
 })
 const attendance = z.object({ rows: z.array(z.json()) }).catchall(z.json())
 const snapshot = z.object({
@@ -23,13 +21,20 @@ export type MaintenanceSnapshot = {
   attendance: Record<string, z.infer<typeof attendance>>
 }
 
-export async function readMaintenanceSnapshot(path: string) {
+export async function readMaintenanceSnapshot(
+  path: string,
+  options: { credentialMode?: 'legacy' | 'replacement' } = {},
+) {
   const bytes = await readFile(path)
   const result = snapshot.safeParse(JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/, '')))
   if (!result.success) {
     throw new Error('维护平台快照格式无效：' + result.error.issues.map((issue) => issue.path.join('.')).slice(0, 12).join('、'))
   }
   const { users, repairs } = result.data
+  if (options.credentialMode !== 'replacement' && users.some(({ salt, passwordHash }) =>
+    typeof salt !== 'string' || !salt || typeof passwordHash !== 'string' || !/^[0-9a-f]{64}$/i.test(passwordHash))) {
+    throw new Error('维护平台快照凭据格式无效')
+  }
   if (new Set(users.map(({ id }) => id)).size !== users.length ||
       new Set(users.map(({ username }) => username)).size !== users.length ||
       new Set(repairs.map(({ id }) => id)).size !== repairs.length) {

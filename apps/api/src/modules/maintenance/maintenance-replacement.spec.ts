@@ -1,6 +1,12 @@
+import type { Prisma } from '@/generated/prisma/client'
 import { expect, it, vi } from 'vitest'
+
 import { CredentialService } from '@/modules/auth/credential.service'
-import { prepareMaintenanceReplacement, reconcileMaintenance } from './maintenance-replacement'
+import {
+  collectMaintenanceReplacementBackup,
+  prepareMaintenanceReplacement,
+  reconcileMaintenance,
+} from './maintenance-replacement'
 import type { MaintenanceSnapshot } from './maintenance-snapshot'
 
 const snapshot: MaintenanceSnapshot = {
@@ -45,4 +51,26 @@ it('replaces every maintenance credential and preserves compatible business fiel
 it('reconciles maintenance rows and embedded repair logs without mutation', () => {
   expect(reconcileMaintenance(snapshot)).toEqual({ users: 2, repairs: 2, attendanceMonths: 1, logs: 3 })
   expect(snapshot.repairs[0].log).toHaveLength(2)
+})
+
+it('collects the replacement backup without overlapping transaction queries', async () => {
+  let active = false
+  const query = <T>(value: T) => vi.fn(async () => {
+    if (active) throw new Error('transaction query overlap')
+    active = true
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    active = false
+    return value
+  })
+  const tx = {
+    maintenanceAccount: { findMany: query([]) },
+    maintenanceOrder: { findMany: query([]) },
+    maintenanceAttendance: { findMany: query([]) },
+    maintenanceSession: { count: query(0) },
+    maintenanceImport: { count: query(0) },
+  } as unknown as Prisma.TransactionClient
+
+  await expect(collectMaintenanceReplacementBackup(tx)).resolves.toMatchObject({
+    counts: { accounts: 0, orders: 0, attendanceMonths: 0, sessions: 0, imports: 0 },
+  })
 })
