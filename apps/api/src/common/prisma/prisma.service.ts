@@ -13,6 +13,7 @@ export class PrismaService extends PrismaClient implements OnModuleDestroy {
     super({ adapter: new PrismaPg({
       connectionString: connectionString ?? 'postgresql://127.0.0.1:1/unconfigured',
       connectionTimeoutMillis: 1500,
+      options: '-c timezone=UTC',
     }) })
     this.configured = Boolean(connectionString)
   }
