@@ -1,5 +1,6 @@
 import 'reflect-metadata'
 import { resolve } from 'node:path'
+import { Logger } from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger'
 import { config } from 'dotenv'
@@ -17,6 +18,9 @@ async function bootstrap() {
   }
   app.enableShutdownHooks()
   await app.listen(Number(process.env.API_PORT ?? 3001), process.env.API_HOST ?? '0.0.0.0')
+  if (process.env.NODE_ENV !== 'production') {
+    Logger.log('API 已监听，通过 GET /api/ready 检查数据库就绪状态', 'Bootstrap')
+  }
 }
 
 void bootstrap()

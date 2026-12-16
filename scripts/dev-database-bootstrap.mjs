@@ -37,9 +37,13 @@ export async function ensureDatabase({
   log = console.log,
 }) {
   const { databaseName, adminUrl } = databaseTarget(databaseUrl)
-  const client = createClient({ connectionString: adminUrl })
-  await client.connect()
+  const client = createClient({ connectionString: adminUrl, connectionTimeoutMillis: 5000 })
   try {
+    try {
+      await client.connect()
+    } catch {
+      throw new Error('开发数据库连接失败，请检查 PostgreSQL 或 SSH 隧道')
+    }
     const existing = await client.query(
       'SELECT 1 AS exists FROM pg_database WHERE datname = $1',
       [databaseName],
@@ -100,6 +104,7 @@ export async function bootstrapDevDatabase({
 
   const database = await ensureDatabaseImpl({ databaseUrl: env.DATABASE_URL, log })
   const migration = runMigrationsImpl({ env, log })
+  log('[dev] 开发数据库已就绪，可启动 API 与 Web')
   return { skipped: false, database, migration }
 }
 

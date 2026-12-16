@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
+    "dev:serve": "pnpm run dev",
     "lint": "vue-tsc --noEmit",
     "build": "vite build",
     "test": "vitest run",

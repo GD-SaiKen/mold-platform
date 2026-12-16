@@ -23,10 +23,17 @@
     <div class="logo">维</div>
     <h1>生产模具维护平台</h1>
     <p class="sub">开单 · 接单 · 维修 · 试模确认 · 结案追溯</p>
-    <div class="fg"><label>账号（姓名 / 工号）</label><input id="lgUser" autocomplete="username" placeholder="填姓名或工号，如 莫恒 / GS000309"></div>
-    <div class="fg"><label>密码</label><input id="lgPwd" type="password" autocomplete="current-password" placeholder="密码"></div>
-    <button class="btn block" id="lgBtn">登录</button>
-    <div class="login-hint" id="lgHint">姓名或工号都能登<br>忘记密码请联系管理员重置（重置后首次登录须改密）</div>
+    <div id="lgForm">
+      <div class="fg"><label>账号（姓名 / 工号）</label><input id="lgUser" autocomplete="username" placeholder="填姓名或工号，如 莫恒 / GS000309"></div>
+      <div class="fg"><label>密码</label><input id="lgPwd" type="password" autocomplete="current-password" placeholder="密码"></div>
+      <button class="btn block" id="lgBtn">登录</button>
+      <div class="login-hint" id="lgHint">姓名或工号都能登<br>忘记密码请联系管理员重置（重置后首次登录须改密）</div>
+    </div>
+    <div id="lgRecovery" class="hidden">
+      <p id="lgStatus" role="status"></p>
+      <button class="btn block" id="lgRetry">重试加载</button>
+      <button class="btn ghost block" id="lgCancel">退出当前账号</button>
+    </div>
     <div class="login-hint" id="lgVer" style="margin-top:6px;opacity:.6">页面版本检测中…</div>
   </div>
 </div>

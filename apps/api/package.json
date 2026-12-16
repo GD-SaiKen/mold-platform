@@ -2,8 +2,8 @@
   "name": "@mold-platform/api",
   "private": true,
   "scripts": {
-    "predev": "node ../../scripts/dev-database-bootstrap.mjs",
-    "dev": "nest start --watch",
+    "dev": "pnpm -w run db:upgrade && pnpm run dev:serve",
+    "dev:serve": "nest start --watch",
     "lint": "tsc --noEmit",
     "build": "nest build",
     "test": "vitest run",
@@ -40,6 +40,7 @@
     "@swc/core": "1.15.8",
     "@types/express": "5.0.6",
     "@types/node": "24.10.4",
+    "@types/pg": "8.11.11",
     "@types/supertest": "6.0.3",
     "supertest": "7.1.4",
     "typescript": "5.9.3",

@@ -10,7 +10,9 @@
   },
   "scripts": {
     "start": "node server.js",
-    "dev": "pnpm -r --parallel run dev",
+    "dev": "pnpm run db:upgrade && pnpm -r --parallel run dev:serve",
+    "dev:api": "pnpm --filter @mold-platform/api run dev",
+    "db:upgrade": "node scripts/dev-database-bootstrap.mjs",
     "lint": "pnpm -r run lint",
     "test": "node --test scripts/__test__/*.test.mjs && pnpm -r run test",
     "build": "pnpm -r run build",

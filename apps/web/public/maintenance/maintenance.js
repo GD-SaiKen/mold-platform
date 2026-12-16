@@ -1,12 +1,13 @@
 /* ==================== 基础 ==================== */
 var S = { token: localStorage.getItem('rp_token') || '', user: null, boot: null, view: 'dash',
-  site: localStorage.getItem('rp_site') || '', cache: {}, todo: null, cur: null, dirty: {} };
+  site: localStorage.getItem('rp_site') || '', version: 0, viewVersion: 0, cur: null, dirty: {},
+  siteBusy: false, bootBusy: false };
 /* 双平台：api 调用统一追加 site 参数（单点注入），登录/登出/版本探测除外 */
-function apiPath(path) {
+function apiPath(path, site) {
   if (path.indexOf('/api/') !== 0) return path;
   var endpoint = '/api/maintenance/' + path.slice(5);
   if (path === '/api/login' || path === '/api/logout') return endpoint;
-  return endpoint + (endpoint.indexOf('?') > -1 ? '&' : '?') + 'site=' + encodeURIComponent(S.site || '');
+  return endpoint + (endpoint.indexOf('?') > -1 ? '&' : '?') + 'site=' + encodeURIComponent(site || '');
 }
 var $ = function (s, r) { return (r || document).querySelector(s); };
 var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
@@ -16,6 +17,7 @@ function esc(s) {
   });
 }
 function toast(msg, isErr) {
+  if (!msg) return;
   var t = $('#toast'); t.textContent = msg; t.className = 'toast on' + (isErr ? ' err' : '');
   clearTimeout(t._tm); t._tm = setTimeout(function () { t.className = 'toast'; }, 2600);
 }
@@ -65,91 +67,132 @@ function pn(partNo, partName) {
   return '<span class="muted small">待补（品号/品名）</span>';
 }
 
+/* 3100 裸 JSON 与 Nest 异常信封共用文案解析。 */
+function errMsg(j) {
+  return (j && (j.error || j.message || j.msg)) || '';
+}
+
+function requestContext() {
+  var version = S.version, token = S.token;
+  return function () { return version === S.version && token === S.token; };
+}
+function requestError(message, status) {
+  var error = new Error(message);
+  error.status = status;
+  return error;
+}
+function staleResponse() {
+  var error = new Error('');
+  error.stale = true;
+  return error;
+}
 function api(path, opt) {
   opt = opt || {};
+  var valid = requestContext();
+  var method = opt.method || 'GET';
+  var writing = method !== 'GET' && path !== '/api/login' && path !== '/api/logout';
+  if (writing && S.siteBusy) return Promise.reject(new Error('正在切换平台，请稍后操作'));
   var h = { 'Content-Type': 'application/json' };
   if (S.token) h.Authorization = 'Bearer ' + S.token;
-  return fetch(apiPath(path), { method: opt.method || 'GET', headers: h, body: opt.body ? JSON.stringify(opt.body) : undefined })
+  var url = apiPath(path, opt.site === undefined ? S.site : opt.site);
+  return fetch(url, { method: method, headers: h, body: opt.body ? JSON.stringify(opt.body) : undefined })
     .then(function (r) {
-      return r.json().catch(function () { return {}; }).then(function (j) {
-        if (r.status === 401) { logout(true); throw new Error(j.error || '登录已失效'); }
-        if (r.status === 403 && j.code === 'PWD_CHANGE_REQUIRED') {
-          showPwd(true);
-          var pe = new Error(j.error || '首次登录请先修改密码');
-          pe.pwdChange = true; throw pe;
-        }
-        if (!r.ok) throw new Error(j.error || ('请求失败 ' + r.status));
-        return j;
-      });
+      return (opt.download && r.ok && !(r.headers.get('content-type') || '').includes('json')
+        ? r.blob() : r.json().catch(function () { return null; })).then(function (j) {
+          if (!valid()) throw staleResponse();
+          var protectedRequest = Boolean(S.token) && path !== '/api/login' && path !== '/api/logout';
+          if (protectedRequest && r.status === 401) logout(true);
+          if (protectedRequest && r.status === 403 && j && j.code === 'PWD_CHANGE_REQUIRED') {
+            S.version++; S.boot = null; S.siteChoice = null; S.bootBusy = false; S.siteBusy = false;
+            closeDrawer();
+            recovery('首次登录请先修改密码', false);
+            showPwd(true);
+            var passwordError = requestError(errMsg(j), 403);
+            passwordError.pwdChange = true;
+            throw passwordError;
+          }
+          if (!r.ok) {
+            var notice = errMsg(j) || '请求失败 ' + r.status;
+            if (writing && r.status >= 500) notice += '。请先核对操作结果再重试';
+            throw requestError(notice, r.status);
+          }
+          if (j === null || (opt.download && !(j instanceof Blob))) {
+            throw requestError(writing ? '响应异常，请先核对操作结果再重试' : '服务器响应异常，请稍后重试', r.status);
+          }
+          if (writing && /^\/api\/repairs(?:\/|$)/.test(path)) S.ledgerSummary = null;
+          return j;
+        });
+    }, function () {
+      if (!valid()) throw staleResponse();
+      throw requestError(writing ? '连接中断，请先核对操作结果再重试' : '无法连接服务器，请稍后重试', 0);
     });
 }
 
 /* 带认证头的文件下载（CSV/Excel 导出）：浏览器 <a href>/location 跳转不带 Authorization 头，必须走 fetch */
 function downloadFile(path, name) {
-  var h = {};
-  if (S.token) h.Authorization = 'Bearer ' + S.token;
-  return fetch(apiPath(path), { headers: h }).then(function (r) {
-    if (r.status === 401) { logout(true); throw new Error('登录已失效，请重新登录'); }
-    var ct = r.headers.get('content-type') || '';
-    if (!r.ok || ct.indexOf('json') > -1) {
-      return r.json().catch(function () { return {}; }).then(function (j) {
-        throw new Error(j.error || ('导出失败 ' + r.status));
-      });
-    }
-    return r.blob();
-  }).then(function (b) {
+  return api(path, { download: true }).then(function (b) {
     var a = document.createElement('a');
     a.href = URL.createObjectURL(b); a.download = name || 'download';
     document.body.appendChild(a); a.click();
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 3000);
-  }).catch(function (e) { toast(e.message || '导出失败', true); });
+  }).catch(function (e) { if (!e.stale) toast(e.message || '导出失败', true); });
 }
 
 /* ==================== 登录 ==================== */
 function doLogin() {
+  if ($('#lgBtn').disabled || S.token) return;
   var u = $('#lgUser').value.trim(), p = $('#lgPwd').value;
   if (!u || !p) return toast('请输入账号和密码', true);
   $('#lgBtn').disabled = true;
   api('/api/login', { method: 'POST', body: { username: u, password: p } }).then(function (j) {
-    S.token = j.token; localStorage.setItem('rp_token', j.token); S.user = j.user;
+    S.version++; S.token = j.token; localStorage.setItem('rp_token', j.token); S.user = j.user;
     return boot();
   }).catch(function (e) { toast(e.message, true); })
-    .then(function () { $('#lgBtn').disabled = false; });
+    .finally(function () { $('#lgBtn').disabled = false; });
 }
 function logout(silent) {
   if (!silent && S.token) api('/api/logout', { method: 'POST' }).catch(function () {});
-  localStorage.removeItem('rp_token'); S.token = ''; S.user = null;
+  localStorage.removeItem('rp_token'); S.version++; S.token = ''; S.user = null; S.boot = null;
+  S.siteChoice = null; S.siteBusy = false; S.bootBusy = false;
+  resetLists();
+  closeDrawer(); closeModal();
+  $('#view').replaceChildren();
+  $('#lgPwd').value = '';
+  $('#lgRecovery').classList.add('hidden'); $('#lgForm').classList.remove('hidden');
   $('#app').classList.add('hidden'); $('#login').classList.remove('hidden');
   if (!silent) toast('已退出');
 }
 
 /* ==================== 启动 ==================== */
+function recovery(message, retry) {
+  $('#app').classList.add('hidden'); $('#login').classList.remove('hidden');
+  $('#lgForm').classList.add('hidden'); $('#lgRecovery').classList.remove('hidden');
+  $('#lgStatus').textContent = message;
+  $('#lgRetry').classList.toggle('hidden', !retry);
+}
 function boot() {
+  if (!S.token || S.bootBusy) return Promise.resolve();
+  var valid = requestContext();
+  S.bootBusy = true;
+  recovery('正在加载工作平台…', false);
   return api('/api/bootstrap').then(function (b) {
-    S.boot = b;
-    return api('/api/me');
-  }).then(function (m) {
-    S.user = m.user;
-    var sites = (m.user.sites && m.user.sites.length ? m.user.sites : ['注塑']);
-    /* 双平台账号：登录后先选工作平台（记住上次选择作为预选）；单平台直接进入 */
+    S.user = b.me;
+    var sites = b.me.sites || [];
     if (sites.length > 1) {
-      var saved = localStorage.getItem('rp_site');
-      S.site = sites.indexOf(saved) > -1 ? saved : sites[0];
-      showSitePicker(sites);
+      S.siteChoice = b;
+      recovery('请选择工作平台', true);
+      showSitePicker(sites, b.curSite);
       return;
     }
-    S.site = sites[0];
-    localStorage.setItem('rp_site', S.site);
-    return enterApp();
+    enterApp(b);
   }).catch(function (e) {
-    /* 首次登录待改密（403 PWD_CHANGE_REQUIRED）不是登录失效，必须保留 token，否则改密接口会 401 死锁 */
-    if (!e.pwdChange && S.token) { localStorage.removeItem('rp_token'); S.token = ''; }
-    $('#login').classList.remove('hidden'); $('#app').classList.add('hidden');
-    if (e.message !== '未登录') toast(e.message, true);
+    if (valid() && !e.pwdChange && !e.stale) recovery(e.message, true);
+  }).finally(function () {
+    if (valid()) S.bootBusy = false;
   });
 }
 /* 平台选择页（双平台账号登录后出现）：按 me.sites 渲染两张卡 */
-function showSitePicker(sites) {
+function showSitePicker(sites, selected) {
   var desc = {
     '注塑': '注塑模具维修 · 赛肯',
     '压铸': '压铸模具维修 · 清远'
@@ -158,37 +201,26 @@ function showSitePicker(sites) {
     '<div class="mh">选择工作平台</div><div class="mbody">' +
     '<div class="small muted" style="margin-bottom:12px">' + esc(S.user.name) + '，请选择要进入的平台（之后可随时在右上角切换）：</div>' +
     '<div style="display:flex;gap:14px">' + sites.map(function (s) {
-      var on = s === S.site;
+        var on = s === selected;
       return '<div class="site-card' + (on ? ' on' : '') + '" onclick="pickSite(\'' + s + '\')" data-s="' + s + '">' +
         '<div class="t">' + esc(s) + '</div><div class="d">' + (desc[s] || s) + '</div>' +
         '<div class="go">进入 →</div></div>';
     }).join('') + '</div></div>' +
-    '<div class="mf"><button class="btn ghost" onclick="pickSite(S.site)">使用上次选择（' + esc(S.site) + '）</button></div></div></div>';
+    '<div class="mf"><button class="btn ghost" onclick="pickSite(S.siteChoice.curSite)">使用上次选择（' + esc(selected) + '）</button></div></div></div>';
   $('#modalHost').innerHTML = h;
 }
 function pickSite(s) {
-  S.site = s;
-  localStorage.setItem('rp_site', s);
-  closeModal();
-  enterApp();
+  switchSite(s);
 }
-/* 选定平台后：按平台重取 bootstrap（派工名单/能力按平台算），进入应用 */
-function enterApp() {
-  return api('/api/bootstrap').then(function (b) {
-    S.boot = b;
-    /* 能力与写入角色都按当前平台（me 里的 caps/wr 是注塑口径） */
-    S.user.caps = b.caps;
-    S.user.wr = b.myWriteRole;
-    S.user.site = S.site;
-    S.cache = {};
-    renderWho();
-    renderSiteSw();
-    $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
-    refreshTodo();
-    go('dash');
-  }).catch(function (e) {
-    if (e.message !== '未登录') toast(e.message, true);
-  });
+function enterApp(b) {
+  S.version++; S.bootBusy = false; S.siteBusy = false; S.siteChoice = null;
+  closeDrawer(); closeModal(); resetLists();
+  S.boot = b; S.site = b.curSite; S.user = b.me;
+  S.user.caps = b.caps; S.user.wr = b.myWriteRole; S.user.site = b.curSite;
+  localStorage.setItem('rp_site', b.curSite);
+  renderWho(); renderSiteSw();
+  $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
+  go('dash');
 }
 /* 头部平台切换（双平台账号可见） */
 function renderSiteSw() {
@@ -202,11 +234,30 @@ function renderSiteSw() {
   }).join('');
 }
 function switchSite(s) {
-  if (s === S.site) return;
-  S.site = s;
-  localStorage.setItem('rp_site', s);
-  closeModal();
-  enterApp().then(function () { toast('已切换到「' + s + '」平台'); });
+  if (S.siteBusy || !S.token || (!S.siteChoice && s === S.site)) return;
+  if (Object.keys(S.dirty).length && !confirm('切换工作平台会放弃尚未保存的修改，仍要切换吗？')) return;
+  var valid = requestContext();
+  S.siteBusy = true;
+  var existing = S.siteChoice && S.siteChoice.curSite === s ? S.siteChoice : null;
+  var selected = existing ? Promise.resolve(existing) : api('/api/bootstrap', { site: s });
+  return selected.then(function (b) {
+    if (!valid()) return;
+    if (b.curSite !== s) {
+      S.boot = null; S.siteChoice = null;
+      S.version++;
+      closeDrawer(); closeModal();
+      $('#view').replaceChildren();
+      recovery('该平台已不可用，请重新加载', true);
+      S.siteBusy = false;
+      return;
+    }
+    enterApp(b);
+    if (!existing) toast('已切换到「' + s + '」平台');
+  }).catch(function (e) {
+    if (valid() && !e.pwdChange) toast(e.message, true);
+  }).finally(function () {
+    if (valid()) S.siteBusy = false;
+  });
 }
 function renderWho() {
   var u = S.user, c = (u && u.caps) || {};
@@ -214,7 +265,7 @@ function renderWho() {
   $('#ava').textContent = (u.name || '?').slice(-2);
   $('#roleTag').textContent = (u.dept || '部门待补') + ' · ' +
     (c.admin ? '管理员' : c.manage ? '主管' : c.repair ? '维修' : c.confirm ? '试模/品质' : '报修');
-  $('#navTodo').classList.remove('hidden');
+  $('#navTodo').classList.add('hidden');
 }
 
 /* ==================== 路由 ==================== */
@@ -230,6 +281,7 @@ var TITLES = {
   users: ['人员与权限', '谁属于哪个部门、能做什么动作']
 };
 function go(v) {
+  S.viewVersion++;
   S.view = v;
   $$('#nav a').forEach(function (a) { a.classList.toggle('on', a.dataset.v === v); });
   $('#pageTitle').textContent = TITLES[v][0];
@@ -246,14 +298,33 @@ function go(v) {
   if (v === 'assess') viewAssess();
   if (v === 'users') viewUsers();
 }
+function viewContext(view) {
+  var valid = requestContext(), version = S.viewVersion;
+  return function () { return valid() && version === S.viewVersion && S.view === view; };
+}
+function retryContent(el, message, action) {
+  el.innerHTML = '<div class="empty">' + esc(message) + ' <button type="button" class="btn sm ghost">重试加载</button></div>';
+  $('button', el).onclick = action;
+}
+function updateTodoBadge(counts) {
+  var isPlan = S.boot && (S.boot.myWriteRole === '计划' || (S.user.caps && S.user.caps.admin));
+  var n = counts.claim + counts.fill + counts.confirm + (isPlan ? (counts.plan || 0) : 0);
+  var el = $('#navTodo');
+  el.textContent = n; el.classList.toggle('hidden', !n);
+}
+var todoRequest = 0;
 function refreshTodo() {
-  return api('/api/todo').then(function (t) {
-    S.todo = t;
-    var isPlan = S.boot && (S.boot.myWriteRole === '计划' || (S.user.caps && S.user.caps.admin));
-    var n = t.counts.claim + t.counts.fill + t.counts.confirm + (isPlan ? (t.counts.plan || 0) : 0);
-    var el = $('#navTodo');
-    el.textContent = n; el.classList.toggle('hidden', !n);
-  }).catch(function () {});
+  if (!S.boot) return Promise.resolve();
+  var version = S.version;
+  if (S.todoPending && S.todoPending.version === version) return S.todoPending.promise;
+  var request = ++todoRequest;
+  var promise = api('/api/todo?countsOnly=1').then(function (t) {
+    if (request === todoRequest) updateTodoBadge(t.counts);
+  }).catch(function () {}).finally(function () {
+    if (S.todoPending && S.todoPending.promise === promise) S.todoPending = null;
+  });
+  S.todoPending = { version: version, promise: promise };
+  return promise;
 }
 
 /* ==================== 工作台 ==================== */
@@ -269,8 +340,13 @@ function resPill(v) {
       : '<span class="small muted">空白</span>';
 }
 function viewDash() {
-  $('#view').innerHTML = '<div class="empty">加载中…</div>';
+  var valid = viewContext('dash'), request = ++todoRequest;
+  var loading = document.createElement('div');
+  loading.className = 'empty'; loading.textContent = '加载中…';
+  $('#view').replaceChildren(loading);
   api('/api/stats').then(function (s) {
+    if (!valid() || !loading.isConnected) return;
+    if (request === todoRequest) updateTodoBadge(s.todoCounts);
     var m = s.metrics;
     var hasReport = s.total ? 0 : 0;
     var html = '';
@@ -366,7 +442,9 @@ function viewDash() {
       '<div class="note">累计返修次数高＝设计或生产系统性问题，建议立项复盘</div></div>' + tableTopMolds(s.topMolds) + '</div>';
 
     $('#view').innerHTML = html;
-  }).catch(function (e) { $('#view').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+  }).catch(function (e) {
+    if (valid() && loading.isConnected) retryContent($('#view'), e.message, viewDash);
+  });
 }
 function trendSvg(trend) {
   var keys = Object.keys(trend);
@@ -463,9 +541,10 @@ function tableTopMolds(rows) {
 
 /* ==================== 待办 ==================== */
 function viewTodo() {
+  var valid = viewContext('todo');
   $('#view').innerHTML = '<div class="empty">加载中…</div>';
   api('/api/todo').then(function (t) {
-    S.todo = t;
+    if (!valid()) return;
     var isPlan = S.boot && (S.boot.myWriteRole === '计划' || (S.user.caps && S.user.caps.admin));
     var html = '<div class="kpis five">' +
       statCard('待接单', t.counts.claim, '单', '待模房名单派工', t.counts.claim ? 'warn' : '') +
@@ -517,14 +596,28 @@ function viewTodo() {
         b.classList.add('on'); paint(b.dataset.k);
       };
     });
-  }).catch(function (e) { $('#view').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+  }).catch(function (e) {
+    if (valid()) retryContent($('#view'), e.message, viewTodo);
+  });
 }
 function daysBetween(a, b) {
   return Math.round((new Date(b + 'T00:00:00Z') - new Date(a + 'T00:00:00Z')) / 86400000);
 }
 
 /* ==================== 台账 ==================== */
-var LF = { scope: 'all', status: '', type: '', dept: '', judge: '', pri: '', repairer: '', q: '', missing: '', month: todayStr().slice(0, 7), all: false, from: '', to: '', page: 0, size: 25 };
+var REPAIR_PAGE_SIZE = 25;
+var repairPageRequest = 0;
+var LF = ledgerFilters();
+
+function ledgerFilters() {
+  return { scope: 'all', status: '', type: '', dept: '', judge: '', pri: '', repairer: '', q: '', missing: '',
+    month: todayStr().slice(0, 7), all: false, from: '', to: '', page: 0 };
+}
+function resetLists() {
+  LF = ledgerFilters();
+  MF = { scope: 'mine', page: 0 };
+  S.ledgerSummary = null;
+}
 function syncMonth() {
   if (LF.all) { LF.from = ''; LF.to = ''; return; }
   var b = monthBounds(LF.month || todayStr().slice(0, 7));
@@ -532,19 +625,6 @@ function syncMonth() {
 }
 function viewLedger() {
   syncMonth();
-  if (!S.months) {
-    api('/api/summary?gran=month&limit=60').then(function (j) {
-      S.months = (j.buckets || []).map(function (b) {
-        return { k: String(b.key).slice(0, 7), n: b.orders };
-      }).filter(function (x) { return /^\d{4}-\d{2}$/.test(x.k); });
-      S.monthTotal = (j.totals || {}).orders || 0;
-      if (!S.months.some(function (x) { return x.k === LF.month; })) {
-        S.months.unshift({ k: LF.month, n: 0 });
-      }
-      viewLedger();
-    }).catch(function () { S.months = []; S.monthTotal = 0; viewLedger(); });
-    return;
-  }
   var b = S.boot;
   var stOpts = ['<option value="">全部状态</option>'].concat(b.statuses.map(function (s) { return '<option>' + s + '</option>'; })).join('');
   var tpOpts = ['<option value="">全部异常</option>'].concat(b.abnormalTypes.map(function (s) { return '<option>' + s + '</option>'; })).join('');
@@ -566,16 +646,12 @@ function viewLedger() {
     '<option value="no">仅缺单号</option><option value="part">仅缺品号/品名</option>' +
     '<option value="mold">仅缺模具编号</option><option value="any">任一待补</option></select>' +
     '<input type="text" id="fQ" placeholder="单号/模具/品号/品名/问题/人员" value="' + esc(LF.q) + '">' +
-    '<select id="fMonth" title="按月份筛选">' +
-    '<option value="">全部月份</option>' +
-    S.months.map(function (m) {
-      return '<option value="' + m.k + '"' + (!LF.all && LF.month === m.k ? ' selected' : '') + '>' +
-        m.k.slice(0, 4) + '年' + (+m.k.slice(5, 7)) + '月（' + m.n + ' 单）</option>';
-    }).join('') + '</select>' +
+    '<select id="fMonth" title="按月份筛选"></select>' +
     '<button class="btn sm" id="fGo">筛选</button><button class="btn sm ghost" id="fReset">重置</button>' +
     (S.user.caps && S.user.caps.report ? '<button class="btn sm ghost" id="fNew">＋ 开单</button>' : '') +
     '<button class="btn sm gray" id="fCsv" onclick="exportLedgerCsv()">导出 CSV</button>' +
-    '</div><div class="small muted" style="margin-top:8px">「待补」＝单号 / 模具编号 / 品号 / 品名 未填，按原始报表由制工补录；' +
+    '</div><div id="ledgerSummaryStatus" class="small muted" role="status"></div>' +
+    '<div class="small muted" style="margin-top:8px">「待补」＝单号 / 模具编号 / 品号 / 品名 未填，按原始报表由制工补录；' +
     '报修部门、报修人原表没有这两列，不计入待补。</div></div>' +
     '<div class="card"><div class="card-h"><h3>修模单</h3><div class="note" id="ledgerCount">—</div></div>' +
     '<div style="overflow:auto"><div id="ledgerTable"><div class="empty">加载中…</div></div></div>' +
@@ -584,11 +660,7 @@ function viewLedger() {
   $('#fStatus').value = LF.status; $('#fType').value = LF.type; $('#fDept').value = LF.dept || ''; $('#fJudge').value = LF.judge || '';
   if ($('#fPri')) $('#fPri').value = LF.pri || '';
   if ($('#fMissing')) $('#fMissing').value = LF.missing || '';
-  /* 「仅缺模具编号」实时计数：制造工程补录前先看本平台还差多少（apiPath 自动带当前平台 site） */
-  api('/api/repairs?limit=1&missing=mold').then(function (j) {
-    var op = $('#fMissing option[value="mold"]');
-    if (op && j && j.total !== undefined) op.textContent = '仅缺模具编号（' + j.total + ' 待手动写入）';
-  }).catch(function () {});
+  paintLedgerSummary();
   $$('#scopeSeg button').forEach(function (x) {
     x.onclick = function () { $$('#scopeSeg button').forEach(function (y) { y.classList.remove('on'); }); x.classList.add('on'); LF.scope = x.dataset.s; LF.page = 0; loadLedger(); };
   });
@@ -609,24 +681,67 @@ function viewLedger() {
   $('#fQ').oninput = function () {
     var v = this.value.trim();
     clearTimeout(fqTimer);
-    fqTimer = setTimeout(function () { if (v !== LF.q) { LF.q = v; LF.page = 0; loadLedger(); } }, 350);
+    var input = this;
+    fqTimer = setTimeout(function () {
+      if (input.isConnected && v !== LF.q) { LF.q = v; LF.page = 0; loadLedger(); }
+    }, 350);
   };
   $('#fGo').onclick = function () {
+    clearTimeout(fqTimer);
     LF.status = $('#fStatus').value; LF.type = $('#fType').value; LF.dept = $('#fDept').value; LF.judge = $('#fJudge').value;
     LF.pri = $('#fPri') ? $('#fPri').value : ''; LF.q = $('#fQ').value.trim();
     LF.missing = $('#fMissing') ? $('#fMissing').value : '';
     LF.page = 0; loadLedger();
   };
   $('#fQ').onkeydown = function (e) { if (e.key === 'Enter') { clearTimeout(fqTimer); $('#fGo').click(); } };
-  $('#fReset').onclick = function () { LF = { scope: 'all', status: '', type: '', dept: '', judge: '', pri: '', repairer: '', q: '', missing: '', month: todayStr().slice(0, 7), all: false, from: '', to: '', page: 0, size: 25 }; delete S.months; viewLedger(); };
+  $('#fReset').onclick = function () { clearTimeout(fqTimer); LF = ledgerFilters(); viewLedger(); };
   /* 开单按钮只对有开单权的人渲染，这里不能无脑绑事件（否则计划/模房/查阅打开台账会整页报错白屏） */
   if ($('#fNew')) $('#fNew').onclick = function () { newRepair(); };
   loadLedger();
 }
 /* 台账当前筛选条件：列表分页与 CSV 导出共用，保证「导出＝屏幕上筛出来的那些单」 */
-function ledgerQs(paging) {
+function paintLedgerSummary() {
+  var el = $('#fMonth');
+  var data = S.ledgerSummary && S.ledgerSummary.data;
+  var months = data ? data.buckets.filter(function (m) { return /^\d{4}-\d{2}$/.test(m.key); }) : [];
+  if (!months.some(function (m) { return m.key === LF.month; })) months.unshift({ key: LF.month });
+  el.replaceChildren(new Option('全部月份', ''));
+  months.forEach(function (m) {
+    var label = m.key.slice(0, 4) + '年' + (+m.key.slice(5, 7)) + '月';
+    el.add(new Option(label + (m.orders === undefined ? '' : '（' + m.orders + ' 单）'), m.key));
+  });
+  el.value = LF.all ? '' : LF.month;
+  $('#fMissing option[value="mold"]').textContent = data
+    ? '仅缺模具编号（' + data.missingMoldCount + ' 待手动写入）' : '仅缺模具编号';
+  if (data) $('#ledgerSummaryStatus').replaceChildren();
+}
+function loadLedgerSummary() {
+  var el = $('#ledgerSummaryStatus');
+  if (!el) return;
+  if (S.ledgerSummary && S.ledgerSummary.data) {
+    paintLedgerSummary();
+    return;
+  }
+  var record = S.ledgerSummary || {};
+  if (record.target === el && record.promise) return;
+  record.target = el;
+  S.ledgerSummary = record;
+  record.promise = record.promise || api('/api/summary?gran=month&limit=60&view=ledger');
+  el.textContent = '正在加载月份和待补数量…';
+  var valid = viewContext('ledger');
+  record.promise.then(function (data) {
+    if (S.ledgerSummary !== record) return;
+    if (data.site !== S.site) throw new Error('当前平台已变更，请重新加载');
+    record.data = data;
+    if (valid() && el.isConnected) paintLedgerSummary();
+  }).catch(function (error) {
+    if (S.ledgerSummary !== record || record.target !== el) return;
+    S.ledgerSummary = null;
+    if (valid() && el.isConnected) retryContent(el, '月份和待补数量暂不可用', loadLedgerSummary);
+  });
+}
+function ledgerQs() {
   var parts = [];
-  if (paging) { parts.push('limit=' + LF.size, 'offset=' + (LF.page * LF.size)); }
   parts.push('scope=' + LF.scope);
   if (LF.status) parts.push('status=' + encodeURIComponent(LF.status));
   if (LF.type) parts.push('type=' + encodeURIComponent(LF.type));
@@ -641,13 +756,56 @@ function ledgerQs(paging) {
   return '?' + parts.join('&');
 }
 function exportLedgerCsv() {
-  downloadFile('/api/export.csv?kind=ledger&' + ledgerQs(false).slice(1), '修模台账-' + monthLabel() + '-' + todayStr() + '.csv');
+  downloadFile('/api/export.csv?kind=ledger&' + ledgerQs().slice(1), '修模台账-' + monthLabel() + '-' + todayStr() + '.csv');
+}
+function loadRepairPage(view, state, filters, target, elements, render, corrected) {
+  var table = $(elements.table), count = $(elements.count), pager = $(elements.pager);
+  if (!table || !count || !pager || S.view !== view) return;
+  var inView = viewContext(view), request = ++repairPageRequest;
+  var valid = function () { return inView() && table.isConnected && request === repairPageRequest; };
+  var query = new URLSearchParams(filters);
+  query.set('limit', REPAIR_PAGE_SIZE);
+  query.set('offset', target * REPAIR_PAGE_SIZE);
+  count.textContent = '加载中…';
+  table.innerHTML = '<div class="empty">加载中…</div>';
+  pager.replaceChildren();
+  api('/api/repairs?' + query.toString()).then(function (result) {
+    if (!valid()) return;
+    var last = Math.max(0, Math.ceil(result.total / REPAIR_PAGE_SIZE) - 1);
+    if (target > last && result.total && !corrected) {
+      loadRepairPage(view, state, filters, last, elements, render, true);
+      return;
+    }
+    if (target > last && result.total) {
+      count.textContent = '记录已变化';
+      retryContent(table, '记录已变化，请重新加载', function () {
+        loadRepairPage(view, state, filters, last, elements, render);
+      });
+      return;
+    }
+    state.page = result.total === 0 ? 0 : target;
+    render(result);
+    pager.innerHTML = '<button type="button" class="btn sm ghost" ' + (state.page <= 0 ? 'disabled' : '') + '>上一页</button>' +
+      '<span class="small muted">第 ' + (state.page + 1) + ' / ' + (last + 1) + ' 页</span>' +
+      '<button type="button" class="btn sm ghost" ' + (state.page >= last ? 'disabled' : '') + '>下一页</button>';
+    var buttons = $$('button', pager);
+    buttons[0].onclick = function () {
+      loadRepairPage(view, state, filters, Math.min(last, state.page - 1), elements, render);
+    };
+    buttons[1].onclick = function () { loadRepairPage(view, state, filters, state.page + 1, elements, render); };
+  }).catch(function (e) {
+    if (!valid() || e.pwdChange) return;
+    count.textContent = '暂不可用';
+    retryContent(table, e.message, function () { loadRepairPage(view, state, filters, target, elements, render); });
+  });
 }
 function loadLedger() {
-  var qs = ledgerQs(true);
-  api('/api/repairs' + qs).then(function (j) {
+  if (S.view !== 'ledger') return;
+  loadRepairPage('ledger', LF, ledgerQs(), LF.page, {
+    table: '#ledgerTable', count: '#ledgerCount', pager: '#pager'
+  }, function (j) {
     $('#ledgerCount').innerHTML = '<b style="color:#185FA5">' + monthLabel() + '</b> · 共 ' + j.total +
-      ' 单，第 ' + (LF.page + 1) + ' / ' + Math.max(1, Math.ceil(j.total / LF.size)) + ' 页';
+      ' 单，第 ' + (LF.page + 1) + ' / ' + Math.max(1, Math.ceil(j.total / REPAIR_PAGE_SIZE)) + ' 页';
     var h = '<table class="tb"><thead><tr><th>单号</th><th>模具编号</th><th>品号</th><th>品名</th><th>报修部门</th><th>异常分类</th><th>优先级</th><th>开单</th><th>维修人</th><th>状态</th><th>原表判定</th><th>要求完成</th><th class="num">逾期</th></tr></thead><tbody>';
     if (!j.repairs.length) h += '<tr><td colspan="13"><div class="empty">没有符合条件的单</div></td></tr>';
     j.repairs.forEach(function (r) {
@@ -665,13 +823,8 @@ function loadLedger() {
         '<td class="small">' + esc(r.reqDate || '—') + '</td><td class="num small">' + ov + '</td></tr>';
     });
     $('#ledgerTable').innerHTML = h + '</tbody></table>';
-    var pages = Math.max(1, Math.ceil(j.total / LF.size));
-    $('#pager').innerHTML = '<button class="btn sm ghost" ' + (LF.page <= 0 ? 'disabled' : '') + ' id="pPrev">上一页</button>' +
-      '<span class="small muted">第 ' + (LF.page + 1) + ' / ' + pages + ' 页</span>' +
-      '<button class="btn sm ghost" ' + (LF.page >= pages - 1 ? 'disabled' : '') + ' id="pNext">下一页</button>';
-    if ($('#pPrev')) $('#pPrev').onclick = function () { LF.page--; loadLedger(); };
-    if ($('#pNext')) $('#pNext').onclick = function () { LF.page++; loadLedger(); };
-  }).catch(function (e) { $('#ledgerTable').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+  });
+  loadLedgerSummary();
 }
 
 /* ==================== 按模具 ==================== */
@@ -1437,29 +1590,33 @@ function loadReport() {
 }
 
 /* ==================== 我报的单 ==================== */
-var MF = { scope: 'mine' };
+var MF = { scope: 'mine', page: 0 };
 function viewMine() {
   var html = '<div class="card" style="padding:12px 14px"><div class="filters" style="margin:0">' +
     '<div class="seg" id="mySeg">' +
     '<button data-s="mine" class="' + (MF.scope === 'mine' ? 'on' : '') + '">我报的</button>' +
-    '<button data-s="dept" class="' + (MF.scope === 'dept' ? 'on' : '') + '">本部门（' + esc(S.user.dept || '待补') + '）</button></div>' +
+    '<button data-s="dept" ' + (!S.user.dept ? 'disabled title="账号未配置部门" ' : '') + 'class="' +
+    (MF.scope === 'dept' ? 'on' : '') + '">本部门（' + esc(S.user.dept || '待补') + '）</button></div>' +
     '<span class="small muted">在修可催办，修完可验收；验收不合格会退回模房重开</span>' +
     '<button class="btn sm ghost" id="myNew" style="margin-left:auto">＋ 提报修</button></div></div>' +
     '<div class="card"><div class="card-h"><h3>提报记录</h3><div class="note" id="myCount">—</div></div>' +
-    '<div style="overflow:auto"><div id="myTable"><div class="empty">加载中…</div></div></div></div>';
+    '<div style="overflow:auto"><div id="myTable"><div class="empty">加载中…</div></div></div>' +
+    '<div id="myPager" style="display:flex;align-items:center;gap:8px;margin-top:12px"></div></div>';
   $('#view').innerHTML = html;
   $$('#mySeg button').forEach(function (b) {
     b.onclick = function () {
       $$('#mySeg button').forEach(function (x) { x.classList.remove('on'); });
-      b.classList.add('on'); MF.scope = b.dataset.s; loadMine();
+      b.classList.add('on'); MF.scope = b.dataset.s; MF.page = 0; loadMine();
     };
   });
   $('#myNew').onclick = newRepair;
   loadMine();
 }
 function loadMine() {
-  var qs = '?limit=100' + (MF.scope === 'mine' ? '&mine=1' : '&dept=' + encodeURIComponent(S.user.dept || ''));
-  api('/api/repairs' + qs).then(function (j) {
+  var filters = MF.scope === 'mine' ? 'mine=1' : 'dept=' + encodeURIComponent(S.user.dept || '');
+  loadRepairPage('mine', MF, filters, MF.page, {
+    table: '#myTable', count: '#myCount', pager: '#myPager'
+  }, function (j) {
     $('#myCount').textContent = '共 ' + j.total + ' 单';
     var h = '<table class="tb"><thead><tr><th>单号</th><th>模具 / 品号 · 品名</th><th>问题</th><th>状态</th>' +
       '<th>维修人</th><th>要求完成</th><th class="num">催办</th><th>验收</th><th></th></tr></thead><tbody>';
@@ -1479,7 +1636,7 @@ function loadMine() {
         '<button class="btn sm" onclick="openRepair(\'' + r.id + '\')">' + (open ? '看进度' : '验收/详情') + '</button></td></tr>';
     });
     $('#myTable').innerHTML = h + '</tbody></table>';
-  }).catch(function (e) { $('#myTable').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+  });
 }
 function urge(id) {
   api('/api/repairs/' + id + '/urge', { method: 'POST' }).then(function (j) {
@@ -1797,14 +1954,18 @@ var NODES = [
   { k: 'openDate', n: '开单' }, { k: 'repairer', n: '接单' }, { k: 'replyDate', n: '承诺回复' },
   { k: 'arriveDate', n: '到车间' }, { k: 'trialDate', n: '试模' }, { k: 'confirmDate', n: '确认' }, { k: 'result', n: '结案' }
 ];
+var repairDetailRequest = 0;
 function openRepair(id) {
+  var valid = requestContext(), request = ++repairDetailRequest;
   api('/api/repairs/' + id).then(function (j) {
+    if (!valid() || request !== repairDetailRequest) return;
     S.cur = j.repair; S.dirty = {};
     renderDrawer(j.repair, j.log || []);
     $('#drawer').classList.add('on'); $('#mask').classList.add('on');
   }).catch(function (e) { toast(e.message, true); });
 }
 function closeDrawer() {
+  repairDetailRequest++;
   $('#drawer').classList.remove('on'); $('#mask').classList.remove('on'); S.cur = null; S.dirty = {};
 }
 function renderDrawer(r, log) {
@@ -1945,17 +2106,24 @@ function renderDrawer(r, log) {
   });
 }
 function saveRepair() {
-  if (!S.cur) return;
+  var button = $('#btnSave');
+  if (!S.cur || !button || button.disabled) return;
+  var id = S.cur.id, detailRequest = repairDetailRequest;
   var body = {};
   Object.keys(S.dirty).forEach(function (k) { body[k] = S.dirty[k]; });
   if (!Object.keys(body).length) return toast('没有修改内容');
-  api('/api/repairs/' + S.cur.id, { method: 'PUT', body: body }).then(function (j) {
+  button.disabled = true;
+  api('/api/repairs/' + id, { method: 'PUT', body: body }).then(function (j) {
     toast('已保存 ' + (j.changed || []).length + ' 项修改');
-    S.dirty = {};
-    openRepair(S.cur.id); refreshTodo();
+    if (detailRequest === repairDetailRequest) {
+      S.dirty = {};
+      openRepair(id);
+    }
+    refreshTodo();
     if (S.view === 'ledger') loadLedger();
+    if (S.view === 'mine') loadMine();
     if (S.view === 'dash') viewDash();
-  }).catch(function (e) { toast(e.message, true); });
+  }).catch(function (e) { toast(e.message, true); }).finally(function () { button.disabled = false; });
 }
 
 /* ==================== 开单 ==================== */
@@ -1986,6 +2154,8 @@ function newRepair() {
   $('#modalHost').innerHTML = h;
 }
 function submitNew() {
+  var button = $('#modalHost button[onclick="submitNew()"]');
+  if (!button || button.disabled) return;
   var body = {
     no: $('#nNo').value.trim(), moldNo: $('#nMoldNo').value.trim(),
     partNo: $('#nPartNo').value.trim(), partName: $('#nPartName').value.trim(),
@@ -1996,11 +2166,12 @@ function submitNew() {
     site: S.site
   };
   if (!body.partNo && !body.partName && !body.defect) return toast('品号 / 品名 / 问题描述至少填一项', true);
+  button.disabled = true;
   api('/api/repairs', { method: 'POST', body: body }).then(function (j) {
     closeModal(); toast('已开单' + (j.repair.no ? '：' + j.repair.no : '（单号待补，可在单据里补录）'));
     if (S.view === 'ledger') loadLedger(); else go('ledger');
     refreshTodo();
-  }).catch(function (e) { toast(e.message, true); });
+  }).catch(function (e) { toast(e.message, true); }).finally(function () { button.disabled = false; });
 }
 function closeModal() { $('#modalHost').innerHTML = ''; }
 
@@ -2016,17 +2187,21 @@ function showPwd(force) {
     '<button class="btn" onclick="submitPwd()">确认修改</button></div></div></div>';
 }
 function submitPwd() {
+  var button = $('#modalHost button[onclick="submitPwd()"]');
+  if (!button || button.disabled) return;
   var o = $('#pOld').value, n = $('#pNew').value, n2 = $('#pNew2').value;
   if (n !== n2) return toast('两次输入的新密码不一致', true);
+  button.disabled = true;
   api('/api/changepwd', { method: 'POST', body: { oldPassword: o, newPassword: n } }).then(function (j) {
     closeModal(); toast('密码已修改');
-    if (j.user) { S.user = j.user; renderWho(); }
     boot();
-  }).catch(function (e) { toast(e.message, true); });
+  }).catch(function (e) { toast(e.message, true); }).finally(function () { button.disabled = false; });
 }
 
 /* ==================== 事件绑定 ==================== */
 $('#lgBtn').onclick = doLogin;
+$('#lgRetry').onclick = boot;
+$('#lgCancel').onclick = function () { logout(); };
 $('#lgPwd').onkeydown = function (e) { if (e.key === 'Enter') doLogin(); };
 $('#lgUser').onkeydown = function (e) { if (e.key === 'Enter') $('#lgPwd').focus(); };
 $$('#nav a').forEach(function (a) { a.onclick = function (e) { e.preventDefault(); go(a.dataset.v); }; });
@@ -2042,7 +2217,10 @@ function sideMenu(on) {
 $('#menuBtn').onclick = function () { sideMenu(!$('#side').classList.contains('on')); };
 $('#backdrop').onclick = function () { sideMenu(false); };
 document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { closeDrawer(); } });
-setInterval(function () { if (S.token) refreshTodo(); }, 120000);
+setInterval(function () { if (S.token && !document.hidden) refreshTodo(); }, 120000);
+document.addEventListener('visibilitychange', function () {
+  if (!document.hidden && S.boot) refreshTodo();
+});
 
 /* ---------------- 版本检测 ----------------
    单页应用不会自动重新加载 HTML：页面开着时我这边改了代码，用户仍跑旧脚本。

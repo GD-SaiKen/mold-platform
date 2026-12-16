@@ -13,8 +13,9 @@ function json(status, value) {
 
 // The compatibility rules run over one request's data. Nest owns HTTP and the
 // repository owns persistence. This file preserves the 3100 platform's formulas.
-module.exports = async function handleMaintenance(req, db, credentials, revokeSessions) {
+module.exports = async function handleMaintenance(req, db, credentials, revokeSessions, queries) {
   let changed = false;
+  const businessDay = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
   const saveDb = () => { changed = true; };
   let download;
   const response = {
@@ -179,8 +180,7 @@ module.exports = async function handleMaintenance(req, db, credentials, revokeSe
     return '（未编号）' + (r.partName ? '·' + r.partName : r.partNo ? '·' + r.partNo : '');
   }
   function today() {
-    const d = new Date(Date.now() + 8 * 3600 * 1000);
-    return d.toISOString().slice(0, 10);
+    return businessDay;
   }
   function addDays(s, n) {
     const d = new Date(s + 'T00:00:00Z');
@@ -415,7 +415,7 @@ module.exports = async function handleMaintenance(req, db, credentials, revokeSe
     else u = o > addDays(m, SLA_TRIAL_DAYS) ? '否' : '是';
 
     if (!p) v = !o ? '' : (addDays(o, SLA_CONFIRM_DAYS) >= t ? '' : '否');
-    else v = p <= addDays(o, SLA_CONFIRM_DAYS) ? '是' : '否';
+    else if (o) v = p <= addDays(o, SLA_CONFIRM_DAYS) ? '是' : '否';
 
     if (x && l && x >= l) w = '';
     else if (l && l < t && !m) w = '跳票';
@@ -685,6 +685,19 @@ module.exports = async function handleMaintenance(req, db, credentials, revokeSe
   }
   /* 我的待办：按当前用户在流程中的位置归集，点开就能直接办。
      site：只归集当前平台的单（双平台改造 2026-11-25） */
+  async function loadTodo(user, site, countsOnly) {
+    if (!queries) return todoOf(user, site);
+    const caps = capabilities(user, site), role = writeRoleOf(user, site);
+    const { counts, groups } = await queries.todo({
+      site, today: today(), reporter: user.name, dept: user.dept || '',
+      canClaim: role === '模房' || caps.admin, canConfirm: caps.confirm,
+      canReport: caps.report, canPlan: role === '计划' || caps.admin,
+    }, countsOnly);
+    if (!groups) return { counts, today: today() };
+    return { counts, today: today(), ...Object.fromEntries(
+      Object.entries(groups).map(([name, rows]) => [name, rows.map((r) => repairView(user, r))])
+    ) };
+  }
   function todoOf(user, site) {
     const caps = capabilities(user, site);
     const wrNow = writeRoleOf(user, site);
@@ -819,7 +832,7 @@ module.exports = async function handleMaintenance(req, db, credentials, revokeSe
       }
 
       const repairRoute = p.match(/^\/api\/repairs\/([\w-]+)(?:\/|$)/);
-      if (repairRoute) {
+      if (repairRoute && !queries) {
         const repair = db.repairs.find((item) => item.id === repairRoute[1]);
         if (!repair || repairSite(repair) !== activeSites(user, u.searchParams.get('site'))) {
           return json(404, { error: '修模单不存在' });
@@ -830,6 +843,7 @@ module.exports = async function handleMaintenance(req, db, credentials, revokeSe
       if (p === '/api/stats') {
         const t = today();
         const site = activeSites(user, u.searchParams.get('site') || '');
+        if (queries) db.repairs = await queries.statsRows(site);
         const month = t.slice(0, 7);
         const weekStart = addDays(t, -6);
         const fbm = firstByMoldMap(site);
@@ -952,7 +966,7 @@ module.exports = async function handleMaintenance(req, db, credentials, revokeSe
           metrics: repairMetrics(all, fbm),
           byRepairer, byMonth, topMolds, overdueTop, urgentList, byDept, byReportDept,
           unassigned: unassigned.length,
-          todoCounts: todoOf(user, site).counts
+          todoCounts: (await loadTodo(user, site, true)).counts
         });
       }
 
@@ -1018,6 +1032,10 @@ module.exports = async function handleMaintenance(req, db, credentials, revokeSe
         const limit = Math.min(parseInt(qs.get('limit') || '0', 10) || 0, 200);
         const from = qs.get('from') || '', to = qs.get('to') || '';
         const site = activeSites(user, qs.get('site') || '');
+        if (queries) {
+          const summary = await queries.ledgerSummary(site);
+          return json(200, { ...summary, today: today(), site, granularity: 'month' });
+        }
         const fbm = firstByMoldMap(site);
         const groups = {}, labels = {};
         (db.repairs || []).forEach((r) => {
@@ -1041,7 +1059,8 @@ module.exports = async function handleMaintenance(req, db, credentials, revokeSe
 
       /* 我的待办 */
       if (p === '/api/todo') {
-        return json(200, todoOf(user, activeSites(user, u.searchParams.get('site') || '')));
+        const site = activeSites(user, u.searchParams.get('site') || '');
+        return json(200, await loadTodo(user, site, u.searchParams.get('countsOnly') === '1'));
       }
 
       /* 按模具归集 */
@@ -1196,6 +1215,11 @@ module.exports = async function handleMaintenance(req, db, credentials, revokeSe
 
       /* 台账列表：筛选口径见 filteredRepairs（与 CSV 导出共用） */
       if (p === '/api/repairs' && req.method === 'GET') {
+        if (queries) {
+          const site = activeSites(user, u.searchParams.get('site'));
+          const page = await queries.page(u.searchParams, site, user.name, today());
+          return json(200, { ...page, repairs: page.repairs.map((r) => repairView(user, r)), today: today() });
+        }
         const limit = Math.min(parseInt(u.searchParams.get('limit') || '60', 10) || 60, 300);
         const offset = Math.max(parseInt(u.searchParams.get('offset') || '0', 10) || 0, 0);
         const list = filteredRepairs(u.searchParams, user);
@@ -1444,7 +1468,9 @@ module.exports = async function handleMaintenance(req, db, credentials, revokeSe
 
       const rDetail = p.match(/^\/api\/repairs\/([\w-]+)$/);
       if (rDetail && req.method === 'GET') {
-        const r = db.repairs.find((x) => x.id === rDetail[1]);
+        const r = queries
+          ? await queries.detail(activeSites(user, u.searchParams.get('site')), rDetail[1])
+          : db.repairs.find((x) => x.id === rDetail[1]);
         if (!r) return json(404, { error: '修模单不存在' });
         return json(200, { repair: repairView(user, r), log: (r.log || []).slice(-30).reverse(), today: today() });
       }
@@ -1888,8 +1914,9 @@ module.exports = async function handleMaintenance(req, db, credentials, revokeSe
             '报修人', '维修人', '承接部门', '企划要求完成', '首次回复', '承诺完成', '到车间', '试模', '确认', '结论',
             '状态', '催办次数', '验收结论', '逾期天数'].join(','));
           /* 导出跟随当前台账筛选（与列表同一口径），否则会出现「筛了但导出还是全部」 */
-          const list = filteredRepairs(qs, user).slice()
-            .sort((a, b) => (b.openDate || '').localeCompare(a.openDate || ''));
+          const list = queries
+            ? (await queries.exportLedger(qs, activeSites(user, qs.get('site')), user.name, today())).map((r) => repairView(user, r))
+            : filteredRepairs(qs, user).slice().sort((a, b) => (b.openDate || '').localeCompare(a.openDate || ''));
           list.forEach((v) => {
             lines.push([v.no, v.moldNo, v.partNo, v.partName, v.dept, v.abnormalType, v.priority, v.defect, v.openDate,
               v.reporter, v.repairer, v.repairDept, v.reqDate, v.firstReplyDate, v.replyDate, v.arriveDate, v.trialDate, v.confirmDate,

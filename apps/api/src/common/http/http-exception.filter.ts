@@ -1,5 +1,6 @@
 import { Catch, HttpException, Logger, type ArgumentsHost, type ExceptionFilter } from '@nestjs/common'
 import type { Request, Response } from 'express'
+import { databaseError } from '@/common/prisma/database-error'
 import { Prisma } from '@/generated/prisma/client'
 
 const errors: Record<number, [string, string]> = {
@@ -18,16 +19,28 @@ export class HttpExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(HttpExceptionFilter.name)
 
   catch(error: unknown, host: ArgumentsHost) {
-    const status = error instanceof HttpException ? error.getStatus() : databaseStatus(error)
+    const database = databaseError(error)
+    const status = error instanceof HttpException ? error.getStatus() : database.unavailable ? 503 : databaseStatus(error)
     const [msg, fallback] = errors[status] ?? ['request_error', '请求失败']
-    if (status === 500) this.logger.error(error instanceof Error ? error.name : typeof error)
     const message = error instanceof HttpException && status < 500
       ? exceptionMessage(error, fallback)
       : fallback
     const http = host.switchToHttp()
     const response = http.getResponse<Response>()
-    if (response.headersSent) return
-    if (/^\/api\/mcp\/?$/i.test(http.getRequest<Request>().path)) {
+    const request = http.getRequest<Request>()
+    if (status >= 500) {
+      const { requestId, startedAt } = response.locals
+      this.logger.error({
+        status, requestId, method: request.method, route: request.route?.path ?? '(未匹配)',
+        phase: database.phase, errorCode: database.code,
+        elapsedMs: typeof startedAt === 'number' ? Math.round(performance.now() - startedAt) : undefined,
+      })
+    }
+    if (response.headersSent) {
+      if (!response.writableEnded) response.end()
+      return
+    }
+    if (/^\/api\/mcp\/?$/i.test(request.path)) {
       const code = status === 400 ? -32700 : status === 500 ? -32603 : -32000
       const protocolMessage = status === 400 ? '请求正文不是有效的 JSON' : message
       return response.status(status).json({ jsonrpc: '2.0', id: null, error: { code, message: protocolMessage } })

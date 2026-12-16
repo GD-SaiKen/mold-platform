@@ -32,9 +32,13 @@ const lock = (tx: Prisma.TransactionClient) =>
 export class MaintenanceRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  async read(tx: Prisma.TransactionClient, digest: string, includeRepairs: boolean, includeAttendance: boolean): Promise<MaintenanceState> {
+  async read(tx: Prisma.TransactionClient, digest: string, includeRepairs: boolean, includeAttendance: boolean,
+    includeCredentials: boolean): Promise<MaintenanceState> {
     const [accounts, orders, attendance, session] = await Promise.all([
-      tx.maintenanceAccount.findMany({ orderBy: { position: 'asc' } }),
+      includeCredentials
+        ? tx.maintenanceAccount.findMany({ orderBy: { position: 'asc' }, select: { payload: true } })
+        : tx.$queryRaw<{ payload: MaintenanceRow }[]>`
+          SELECT payload - 'passwordHash' - 'salt' AS payload FROM maintenance_accounts ORDER BY position`,
       includeRepairs
         ? tx.maintenanceOrder.findMany({ where: { deletedAt: null }, orderBy: { position: 'asc' } })
         : [],
