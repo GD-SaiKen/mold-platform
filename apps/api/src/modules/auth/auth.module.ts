@@ -11,6 +11,6 @@ import { SessionGuard } from './session.guard'
   imports: [AuditModule],
   controllers: [AuthController],
   providers: [AuthService, CredentialService, AccountCredentialRepository, { provide: APP_GUARD, useClass: SessionGuard }],
-  exports: [AuthService],
+  exports: [AuthService, CredentialService],
 })
 export class AuthModule {}

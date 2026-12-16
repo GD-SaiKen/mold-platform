@@ -84,7 +84,7 @@ describe.skipIf(!url)('3100 数据库分页', () => {
       for (const [index, size] of [25, 25, 25, 25, 3, 0].entries()) {
         const offset = index * 25
         const { body } = await get('repairs').query({
-          site: '压铸', q: fixtureName, dept: '承接夹具', judge: 'jump', missing: 'part', mine: '1', limit: 25, offset,
+          site: '注塑', q: fixtureName, dept: '承接夹具', judge: 'jump', missing: 'part', mine: '1', limit: 25, offset,
         }).expect(200)
         expect(body).toMatchObject({ total: 103, limit: 25, offset })
         expect(body.repairs).toHaveLength(size)
@@ -110,6 +110,9 @@ describe.skipIf(!url)('3100 数据库分页', () => {
     expect(body.buckets).toContainEqual({ key: '2026-10', orders: expect.any(Number) })
     expect(body.missingMoldCount).toBeGreaterThanOrEqual(103)
     await get('repairs/' + prefix + 'other').expect(404)
+    await get('repairs').query({ site: '压铸' }).expect(403).expect(({ body }) => {
+      expect(body.code).toBe('SITE_FORBIDDEN')
+    })
     await get('repairs/' + prefix + 'deleted').expect(404)
     await get('repairs/' + prefix + '102').expect(200)
   })

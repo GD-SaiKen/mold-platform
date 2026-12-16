@@ -33,6 +33,7 @@ model User {
   moldAccess             Boolean   @default(true) @map("mold_access")
   canManageCredentials   Boolean   @default(false) @map("can_manage_credentials")
   sessions               Session[]
+  maintenanceIdentity    MaintenanceIdentity?
   mcpIdentities          McpIdentity[]
   agentWriteProposals    AgentWriteProposal[]
   agentMoldWatches       AgentMoldWatch[]
@@ -344,8 +345,37 @@ model MaintenanceAccount {
   position BigInt @unique @default(autoincrement())
   payload  Json
   sessions MaintenanceSession[]
+  identity MaintenanceIdentity?
 
   @@map("maintenance_accounts")
+}
+
+enum MaintenanceIdentityStatus {
+  BOUND
+  FROZEN
+}
+
+model MaintenanceIdentityBatch {
+  id          String   @id
+  digest      String
+  approverId  String   @map("approver_id")
+  appliedAt   DateTime @default(now()) @db.Timestamptz(3) @map("applied_at")
+  result      Json
+  identities  MaintenanceIdentity[]
+
+  @@map("maintenance_identity_batches")
+}
+
+model MaintenanceIdentity {
+  maintenanceAccountId String                    @id @map("maintenance_account_id")
+  userId               String?                   @unique @map("user_id")
+  status               MaintenanceIdentityStatus
+  batchId              String                    @map("batch_id")
+  account              MaintenanceAccount        @relation(fields: [maintenanceAccountId], references: [id], onDelete: Restrict)
+  user                 User?                     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  batch                MaintenanceIdentityBatch  @relation(fields: [batchId], references: [id], onDelete: Restrict)
+
+  @@map("maintenance_identities")
 }
 
 /// A legacy maintenance order keeps its original fields, date tokens and activity log.

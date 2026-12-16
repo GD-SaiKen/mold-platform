@@ -13,7 +13,7 @@ function json(status, value) {
 
 // The compatibility rules run over one request's data. Nest owns HTTP and the
 // repository owns persistence. This file preserves the 3100 platform's formulas.
-module.exports = async function handleMaintenance(req, db, credentials, revokeSessions, queries) {
+module.exports = async function handleMaintenance(req, db, credentials, revokeSessions, queries, identity) {
   let changed = false;
   const businessDay = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
   const saveDb = () => { changed = true; };
@@ -35,15 +35,18 @@ module.exports = async function handleMaintenance(req, db, credentials, revokeSe
      否则按 u.site 单平台（存量注塑账号未设置 → 默认注塑） */
   function userSites(u) {
     if (!u) return [];
+    if (Array.isArray(u.sites) && (u.siteScopeExplicit || !u.admin)) return u.sites.filter((s) => SITES.indexOf(s) > -1);
     if (u.admin) return SITES.slice();
-    if (Array.isArray(u.sites) && u.sites.length) return u.sites.filter((s) => SITES.indexOf(s) > -1);
-    return [u.site || '注塑'];
+    const site = u.site || '注塑';
+    return SITES.includes(site) ? [site] : [];
   }
   /* 本次请求生效的平台：带 site 参数且在权限内 → 用它；否则取第一个可进平台 */
   function activeSites(u, reqSite) {
     const sites = userSites(u);
-    if (reqSite && sites.indexOf(reqSite) > -1) return reqSite;
-    return sites[0] || '注塑';
+    if (!sites.length || (reqSite && !sites.includes(reqSite))) {
+      throw Object.assign(new Error('无权访问所选厂区'), { status: 403, code: 'SITE_FORBIDDEN' });
+    }
+    return reqSite || sites[0];
   }
   const SLA_REPLY_DAYS = 2, SLA_TRIAL_DAYS = 2, SLA_CONFIRM_DAYS = 1;
   /* 周计划口径：W1 的第一天。原始报表 W47＝11/13-11/19（周五→周四），反推 W1 起自 2025-12-26。
@@ -750,8 +753,9 @@ module.exports = async function handleMaintenance(req, db, credentials, revokeSe
         const key = String(username || '').trim();
         const low = key.toLowerCase();
         /* 账号、姓名、工号三者都能登（工号不区分大小写），现场不用记到底该填哪个 */
-        const user = db.users.find((x) => x.username === key || x.name === key
-          || (x.empNo && String(x.empNo).toLowerCase() === low));
+        const matches = db.users.filter((x) => !db.retired?.includes(x.id) && typeof x.passwordHash === 'string'
+          && (x.username === key || x.name === key || (x.empNo && String(x.empNo).toLowerCase() === low)));
+        const user = matches.length === 1 ? matches[0] : null;
         if (!user || !await credentials.verify(String(password || ''), user.passwordHash, user.salt || null)) {
           return json(401, { error: '用户名或密码错误' });
         }
@@ -777,12 +781,14 @@ module.exports = async function handleMaintenance(req, db, credentials, revokeSe
       const h = req.headers['authorization'] || '';
       const token = h.startsWith('Bearer ') ? h.slice(7) : '';
       const session = token && db.sessions[digest(token)];
-      const user = session ? db.users.find((x) => x.id === session.userId && !x.disabled) : null;
+      const personnel = db.users.find((x) => x.id === (identity?.id ?? session?.userId) && !x.disabled);
+      const user = personnel && identity ? { ...personnel, username: identity.username, mustChangePwd: identity.mustChangePassword } : personnel;
 
       if (!user) return json(401, { error: '未登录' });
       if (user.mustChangePwd && !['/api/me', '/api/changepwd', '/api/logout'].includes(p)) {
         return json(403, { error: '首次登录请先修改密码', code: 'PWD_CHANGE_REQUIRED' });
       }
+      if (!['/api/me', '/api/changepwd'].includes(p)) activeSites(user, u.searchParams.get('site'));
 
       if (p === '/api/me') return json(200, { user: publicUser(user), today: today() });
 
@@ -1404,7 +1410,7 @@ module.exports = async function handleMaintenance(req, db, credentials, revokeSe
           wrYz: ['', '制工', '模房', '计划'].indexOf(String(b.wrYz || '').trim()) > -1 ? String(b.wrYz).trim() : '',
           admin: !!b.admin, repairTeam: !!b.repairTeam, repairLeader: !!b.repairLeader,
           canCreateMolds: false, mustChangePwd: true,
-          passwordHash: await credentials.hash('123456')
+          ...(db.retired?.length ? { disabled: true, pendingIdentityReview: true } : { passwordHash: await credentials.hash('123456') })
         };
         db.users.push(nu);
         saveDb();
@@ -1441,6 +1447,7 @@ module.exports = async function handleMaintenance(req, db, credentials, revokeSe
             .map((s) => String(s).trim()).filter((s) => SITES.indexOf(s) > -1);
           if (!arr.length) return json(400, { error: '可进平台至少要有一个（注塑 / 压铸）' });
           t.sites = arr;
+          t.siteScopeExplicit = true;
           if (arr.length === 1 && !b.site) t.site = arr[0];
           changed.push('可进平台=' + arr.join('/'));
         }
@@ -1452,6 +1459,7 @@ module.exports = async function handleMaintenance(req, db, credentials, revokeSe
           t.admin = !!b.admin; changed.push('管理员');
         }
         if (b.resetPwd) {
+          if (db.retired?.length) return json(403, { error: '请由统一凭据管理员重置密码' });
           if (!capabilities(user).admin) return json(403, { error: '只有管理员可以重置密码' });
           delete t.salt;
           t.passwordHash = await credentials.hash('123456');
@@ -1841,6 +1849,7 @@ module.exports = async function handleMaintenance(req, db, credentials, revokeSe
         const judgeYm = (r) => (r.confirmDate || r.trialDate || r.openDate || '').slice(0, 7);
         const ins = {}, die = {};
         (db.repairs || []).forEach((r) => {
+          if (!userSites(user).includes(repairSite(r))) return;
           if (r.result !== 'OK' || judgeYm(r) !== ym) return;
           const k = r.repairer || '未派单';
           const t = repairSite(r) === '压铸' ? die : ins;
@@ -1936,7 +1945,7 @@ module.exports = async function handleMaintenance(req, db, credentials, revokeSe
     } catch (e) {
       const status = e.status || 500;
       if (status >= 500) throw e;
-      return json(status, { error: e.message || '服务器错误' });
+      return json(status, { error: e.message || '服务器错误', ...(e.code === 'SITE_FORBIDDEN' ? { code: e.code } : {}) });
     }
   }
 

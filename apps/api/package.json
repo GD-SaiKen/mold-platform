@@ -9,6 +9,7 @@
     "test": "vitest run",
     "test:e2e": "vitest run --config test/vitest.e2e.config.ts",
     "maintenance:import": "node dist/modules/maintenance/import-maintenance.js",
+    "maintenance:identity": "node dist/modules/maintenance/maintenance-identity.cli.js",
     "legacy:import": "node dist/legacy-import/cli.js",
     "seed:test": "vitest run --config test/vitest.seed.config.ts",
     "bootstrap:admin": "node dist/modules/auth/bootstrap-admin.js",

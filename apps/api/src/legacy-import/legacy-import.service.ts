@@ -106,6 +106,9 @@ export async function importLegacy(prisma: PrismaClient | null, input: LegacyImp
     await tx.$queryRaw`SELECT 1::int FROM pg_advisory_xact_lock(146267827)`
 
     if (input.mode === 'replace') {
+      if (await tx.maintenanceIdentity.findFirst({ select: { maintenanceAccountId: true } })) {
+        throw new Error('维护账号已进入统一凭据切换，禁止全量替换主账号快照')
+      }
       const previous = await collectLegacyReplacementBackup(tx)
       await input.replacement!.writeBackup(previous)
       const cleared = await clearLegacyTarget(tx)

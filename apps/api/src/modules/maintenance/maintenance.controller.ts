@@ -62,7 +62,7 @@ export class MaintenanceController {
       return res.status(400).json({ error: '请求体须是 JSON 对象' })
     }
     const response = await this.maintenance.handle({
-      url: req.originalUrl, method: req.method, headers: { authorization: req.get('authorization') }, body: req.body ?? {},
+      url: req.originalUrl, method: req.method, headers: { authorization: req.get('authorization'), cookie: req.get('cookie') }, body: req.body ?? {},
     })
     return res.status(response.status).set(response.headers).set('Cache-Control', 'no-store').send(response.body)
   }

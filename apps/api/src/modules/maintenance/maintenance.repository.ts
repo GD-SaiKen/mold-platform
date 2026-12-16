@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common'
 import type { AuthoritativeBackupWriter } from '@/common/import/import-artifacts'
 import { PrismaService } from '@/common/prisma/prisma.service'
 import { Prisma } from '@/generated/prisma/client'
+import { lockMaintenance } from '@/modules/maintenance/persistence/maintenance-identity.repository'
 import {
   collectMaintenanceReplacementBackup,
   reconcileMaintenance,
@@ -11,7 +12,7 @@ import type { MaintenanceRow, MaintenanceSnapshot } from './maintenance-snapshot
 
 type Session = { userId: string; createdAt: number }
 
-export type MaintenanceState = MaintenanceSnapshot & { sessions: Record<string, Session> }
+export type MaintenanceState = MaintenanceSnapshot & { sessions: Record<string, Session>; retired: string[] }
 
 export type MaintenanceImportOptions =
   | { mode: 'apply' }
@@ -25,16 +26,13 @@ export type MaintenanceImportResult = {
 }
 
 const sessionMaxAge = 8 * 60 * 60 * 1000
-const lock = (tx: Prisma.TransactionClient) =>
-  tx.$executeRaw`SELECT pg_advisory_xact_lock(3100, 1)`
-
 @Injectable()
 export class MaintenanceRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   async read(tx: Prisma.TransactionClient, digest: string, includeRepairs: boolean, includeAttendance: boolean,
     includeCredentials: boolean): Promise<MaintenanceState> {
-    const [accounts, orders, attendance, session] = await Promise.all([
+    const [accounts, orders, attendance, session, identities] = await Promise.all([
       includeCredentials
         ? tx.maintenanceAccount.findMany({ orderBy: { position: 'asc' }, select: { payload: true } })
         : tx.$queryRaw<{ payload: MaintenanceRow }[]>`
@@ -43,19 +41,21 @@ export class MaintenanceRepository {
         ? tx.maintenanceOrder.findMany({ where: { deletedAt: null }, orderBy: { position: 'asc' } })
         : [],
       includeAttendance ? tx.maintenanceAttendance.findMany() : [],
-      digest ? tx.maintenanceSession.findFirst({ where: { digest, expiresAt: { gt: new Date() } } }) : null,
+      digest ? tx.maintenanceSession.findFirst({ where: { digest, expiresAt: { gt: new Date() }, user: { identity: null } } }) : null,
+      includeCredentials ? tx.maintenanceIdentity.findMany({ select: { maintenanceAccountId: true } }) : [],
     ])
     return {
       users: accounts.map(({ payload }) => payload as MaintenanceRow),
       repairs: orders.map(({ payload }) => payload as MaintenanceRow),
       attendance: Object.fromEntries(attendance.map(({ month, payload }) => [month, payload])) as MaintenanceState['attendance'],
       sessions: session ? { [session.digest]: { userId: session.userId, createdAt: session.createdAt.getTime() } } : {},
+      retired: identities.map(row => row.maintenanceAccountId),
     }
   }
 
   async run<T>(writing: boolean, work: (tx: Prisma.TransactionClient) => Promise<T>) {
     return this.prisma.$transaction(async (tx) => {
-      if (writing) await lock(tx)
+      if (writing) await lockMaintenance(tx)
       return work(tx)
     }, { isolationLevel: writing ? 'ReadCommitted' : 'RepeatableRead', timeout: 15000 })
   }
@@ -106,7 +106,7 @@ async import(
   ): Promise<MaintenanceImportResult> {
     const expected = reconcileMaintenance(data)
     return this.prisma.$transaction(async (tx) => {
-      await lock(tx)
+      await lockMaintenance(tx)
       if (options.mode === 'apply') {
         if (await tx.maintenanceImport.findUnique({ where: { digest } })) {
           return { status: 'already-imported', target: expected }
@@ -121,6 +121,9 @@ async import(
         return { status: 'imported', target }
       }
 
+      if (await tx.maintenanceIdentity.findFirst({ select: { maintenanceAccountId: true } })) {
+        throw new Error('维护账号已进入统一凭据切换，禁止全量替换快照')
+      }
       const backup = await collectMaintenanceReplacementBackup(tx)
       await options.writeBackup(backup)
       const cleared = {

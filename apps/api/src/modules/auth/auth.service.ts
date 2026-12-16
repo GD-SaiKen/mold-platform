@@ -163,6 +163,29 @@ export class AuthService {
     await this.accounts.revokeSessions(tx, userId)
   }
 
+  async revokeMaintenanceSessions(tx: Prisma.TransactionClient, userId: string): Promise<void> {
+    await tx.session.deleteMany({ where: { userId, audience: { in: ['MAINTENANCE_COOKIE', 'MAINTENANCE_LEGACY_BEARER'] } } })
+  }
+
+  /** 由维护批次在取得两把导入锁后调用，不在这里获取业务锁。 */
+  lockAccountChanges(tx: Prisma.TransactionClient, ids: string[]) {
+    return this.accounts.lockAccounts(tx, ids)
+  }
+
+  createMaintenanceAccount(tx: Prisma.TransactionClient, data: { username: string; displayName: string; passwordHash: string }) {
+    return tx.user.create({ data: { ...data, moldAccess: false, temporaryPassword: true, mustChangePassword: true }, select: { id: true } })
+  }
+
+  /** 仅供核验清单，不读取凭据或会话。 */
+  identityCandidates(tx: Prisma.TransactionClient, usernames: string[], names: string[], employeeNos: string[]) {
+    return tx.user.findMany({ where: { OR: [
+      { username: { in: usernames, mode: 'insensitive' } }, { displayName: { in: names } },
+      { employeeNo: { in: employeeNos, mode: 'insensitive' } },
+    ] }, orderBy: { id: 'asc' }, select: {
+      ...currentUserSelect, employeeNo: true, enabled: true, moldAccess: true,
+    } })
+  }
+
   private inTransaction<T>(tx: Prisma.TransactionClient | undefined, work: (tx: Prisma.TransactionClient) => Promise<T>) {
     return tx ? work(tx) : this.prisma.$transaction(work)
   }
