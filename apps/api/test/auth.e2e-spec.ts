@@ -99,6 +99,7 @@ describe('account HTTP contract', () => {
 
   it('consumes temporary passwords once and revokes sessions on reset, change, and logout', async () => {
     const admin = await user('admin', true)
+    await prisma.user.update({ where: { id: admin.id }, data: { canManageCredentials: true } })
     const member = await user('member')
     const normal = request.agent(app.getHttpServer())
     const operator = request.agent(app.getHttpServer())

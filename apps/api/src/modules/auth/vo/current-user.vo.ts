@@ -18,5 +18,6 @@ export class CurrentUserVo {
   @ApiPropertyOptional() legacyRole?: string
   @ApiPropertyOptional() legacyPosition?: number
   @ApiProperty() mustChangePassword!: boolean
+  @ApiProperty() canManageCredentials!: boolean
   @ApiProperty({ type: UserPermissionsVo }) permissions!: UserPermissionsVo
 }

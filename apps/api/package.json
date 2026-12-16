@@ -12,6 +12,7 @@
     "legacy:import": "node dist/legacy-import/cli.js",
     "seed:test": "vitest run --config test/vitest.seed.config.ts",
     "bootstrap:admin": "node dist/modules/auth/bootstrap-admin.js",
+    "credential:admin": "node dist/modules/auth/credential-admin.js",
     "db:generate": "prisma generate --config ../../prisma.config.ts",
     "db:migrate:dev": "prisma migrate dev --config ../../prisma.config.ts",
     "db:migrate:deploy": "prisma migrate deploy --config ../../prisma.config.ts"

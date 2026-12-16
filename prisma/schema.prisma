@@ -31,6 +31,7 @@ model User {
   legacyPosition         Int?      @map("legacy_position")
   enabled                Boolean   @default(true)
   moldAccess             Boolean   @default(true) @map("mold_access")
+  canManageCredentials   Boolean   @default(false) @map("can_manage_credentials")
   sessions               Session[]
   mcpIdentities          McpIdentity[]
   agentWriteProposals    AgentWriteProposal[]

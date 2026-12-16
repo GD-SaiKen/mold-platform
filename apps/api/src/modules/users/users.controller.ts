@@ -1,10 +1,10 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common'
+import { Body, Controller, Get, Param, Post, Query, Req } from '@nestjs/common'
 import { ApiCookieAuth, ApiTags } from '@nestjs/swagger'
 import { ApiWrappedResponse } from '@/common/http/api-wrapped-response'
 import { OkVo } from '@/common/http/operation-result.vo'
 import { PaginationDto } from '@/common/http/pagination.dto'
 import { AuthService } from '@/modules/auth/auth.service'
-import { CurrentUser } from '@/modules/auth/current-user'
+import { CurrentUser, type SessionRequest } from '@/modules/auth/current-user'
 import { SessionAccess } from '@/modules/auth/session.guard'
 import { CurrentUserVo } from '@/modules/auth/vo/current-user.vo'
 import { ResetPasswordDto } from './dto/reset-password.dto'
@@ -31,9 +31,9 @@ export class UsersController {
   }
 
   @Post(':id/reset-password')
-  @SessionAccess('admin')
+  @SessionAccess('credentials')
   @ApiWrappedResponse(OkVo)
-  reset(@CurrentUser() user: CurrentUserVo, @Param('id') id: string, @Body() input: ResetPasswordDto) {
-    return this.auth.resetPassword(user, id, input.temporaryPassword)
+  reset(@CurrentUser() user: CurrentUserVo, @Param('id') id: string, @Body() input: ResetPasswordDto, @Req() request: SessionRequest) {
+    return this.auth.resetPassword(user, id, input.temporaryPassword, { audience: 'MOLD_COOKIE', digest: request.sessionDigest })
   }
 }

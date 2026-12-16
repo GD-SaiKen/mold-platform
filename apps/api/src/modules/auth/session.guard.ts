@@ -8,7 +8,7 @@ import type { SessionRequest } from './current-user'
 
 export const sessionCookie = 'mold_session'
 const sessionAccess = 'mold-platform:session-access'
-type Access = 'public' | 'password-change' | 'admin' | 'mcp'
+type Access = 'public' | 'password-change' | 'admin' | 'credentials' | 'mcp'
 export const SessionAccess = (access: Access) => SetMetadata(sessionAccess, access)
 
 @Injectable()
@@ -31,6 +31,7 @@ export class SessionGuard implements CanActivate {
     request.user = await this.auth.session('MOLD_COOKIE', request.sessionDigest)
     if (request.user.mustChangePassword && access !== 'password-change') throw new ForbiddenException('请先修改密码')
     if (access === 'admin' && !request.user.permissions.admin) throw new ForbiddenException('仅管理员可执行此操作')
+    if (access === 'credentials' && !request.user.canManageCredentials) throw new ForbiddenException('无统一凭据管理权限')
     return true
   }
 

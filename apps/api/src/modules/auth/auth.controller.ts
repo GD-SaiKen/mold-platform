@@ -47,9 +47,9 @@ export class AuthController {
   @Post('change-password')
   @SessionAccess('password-change')
   @ApiWrappedResponse(OkVo)
-  async changePassword(@CurrentUser() user: CurrentUserVo, @Body() input: ChangePasswordDto,
+  async changePassword(@CurrentUser() user: CurrentUserVo, @Body() input: ChangePasswordDto, @Req() request: SessionRequest,
     @Res({ passthrough: true }) response: Response) {
-    const result = await this.auth.changePassword(user, input)
+    const result = await this.auth.changePassword(user, input, { audience: 'MOLD_COOKIE', digest: request.sessionDigest })
     response.clearCookie(sessionCookie, cookieOptions())
     return result
   }
@@ -57,9 +57,9 @@ export class AuthController {
   @Post('legacy-change-password')
   @SessionAccess('password-change')
   @ApiWrappedResponse(OkVo)
-  async legacyChangePassword(@CurrentUser() user: CurrentUserVo, @Body() input: LegacyChangePasswordDto,
+  async legacyChangePassword(@CurrentUser() user: CurrentUserVo, @Body() input: LegacyChangePasswordDto, @Req() request: SessionRequest,
     @Res({ passthrough: true }) response: Response) {
-    const result = await this.auth.changePassword(user, input, true)
+    const result = await this.auth.changePassword(user, input, { audience: 'MOLD_COOKIE', digest: request.sessionDigest }, true)
     response.clearCookie(sessionCookie, cookieOptions())
     return result
   }
