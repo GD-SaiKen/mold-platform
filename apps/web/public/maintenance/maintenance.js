@@ -1,7 +1,7 @@
 /* ==================== 基础 ==================== */
 var S = { token: localStorage.getItem('rp_token') || '', user: null, boot: null, view: 'dash',
   site: localStorage.getItem('rp_site') || '', version: 0, viewVersion: 0, cur: null, dirty: {},
-  siteBusy: false, bootBusy: false };
+  siteBusy: false, bootBusy: false, authBusy: false };
 /* 双平台：api 调用统一追加 site 参数（单点注入），登录/登出/版本探测除外 */
 function apiPath(path, site) {
   if (path.indexOf('/api/') !== 0) return path;
@@ -90,8 +90,8 @@ function api(path, opt) {
   opt = opt || {};
   var valid = requestContext();
   var method = opt.method || 'GET';
-  var writing = method !== 'GET' && path !== '/api/login' && path !== '/api/logout';
-  if (writing && S.siteBusy) return Promise.reject(new Error('正在切换平台，请稍后操作'));
+  var writing = method !== 'GET';
+  if (writing && S.siteBusy && path !== '/api/logout') return Promise.reject(new Error('正在切换平台，请稍后操作'));
   var h = { 'Content-Type': 'application/json' };
   if (S.token) h.Authorization = 'Bearer ' + S.token;
   var url = apiPath(path, opt.site === undefined ? S.site : opt.site);
@@ -102,6 +102,11 @@ function api(path, opt) {
           if (!valid()) throw staleResponse();
           var protectedRequest = Boolean(S.token) && path !== '/api/login' && path !== '/api/logout';
           if (protectedRequest && r.status === 401) logout(true);
+          if (protectedRequest && r.status === 403 && j && j.code === 'SITE_FORBIDDEN' && !opt.noSiteRecovery) {
+            recoverSite();
+            if (writing) throw requestError(errMsg(j), 403);
+            throw staleResponse();
+          }
           if (protectedRequest && r.status === 403 && j && j.code === 'PWD_CHANGE_REQUIRED') {
             S.version++; S.boot = null; S.siteChoice = null; S.bootBusy = false; S.siteBusy = false;
             closeDrawer();
@@ -140,7 +145,7 @@ function downloadFile(path, name) {
 
 /* ==================== 登录 ==================== */
 function doLogin() {
-  if ($('#lgBtn').disabled || S.token) return;
+  if ($('#lgBtn').disabled || S.token || S.authBusy) return;
   var u = $('#lgUser').value.trim(), p = $('#lgPwd').value;
   if (!u || !p) return toast('请输入账号和密码', true);
   $('#lgBtn').disabled = true;
@@ -151,7 +156,17 @@ function doLogin() {
     .finally(function () { $('#lgBtn').disabled = false; });
 }
 function logout(silent) {
-  if (!silent && S.token) api('/api/logout', { method: 'POST' }).catch(function () {});
+  if (!silent && S.token) {
+    if (S.authBusy) return;
+    S.authBusy = true;
+    return api('/api/logout', { method: 'POST' }).catch(function (e) {
+      if (e.status !== 401) throw e;
+    }).then(function () {
+      logout(true); toast('已退出');
+    }).catch(function (e) {
+      if (!e.stale) toast(e.message, true);
+    }).finally(function () { S.authBusy = false; });
+  }
   localStorage.removeItem('rp_token'); S.version++; S.token = ''; S.user = null; S.boot = null;
   S.siteChoice = null; S.siteBusy = false; S.bootBusy = false;
   resetLists();
@@ -170,12 +185,33 @@ function recovery(message, retry) {
   $('#lgStatus').textContent = message;
   $('#lgRetry').classList.toggle('hidden', !retry);
 }
-function boot() {
+function recoverSite() {
+  S.version++; S.viewVersion++;
+  S.site = ''; S.boot = null; S.siteChoice = null; S.siteBusy = true; S.bootBusy = false;
+  localStorage.removeItem('rp_site');
+  closeDrawer(); closeModal(); resetLists();
+  $('#view').replaceChildren();
+  recovery('当前厂区不可用，正在重新读取权限…', false);
+  var valid = requestContext();
+  return api('/api/me', { site: '', noSiteRecovery: true }).then(function (j) {
+    if (!valid()) return;
+    S.user = j.user;
+    var sites = (j.user && j.user.sites) || [];
+    if (!sites.length) throw new Error('没有可用厂区，请联系管理员');
+    S.siteBusy = false;
+    return boot(sites[0], true);
+  }).catch(function (e) {
+    if (valid()) recovery(e.message, true);
+  }).finally(function () {
+    if (valid()) S.siteBusy = false;
+  });
+}
+function boot(site, noSiteRecovery) {
   if (!S.token || S.bootBusy) return Promise.resolve();
   var valid = requestContext();
   S.bootBusy = true;
   recovery('正在加载工作平台…', false);
-  return api('/api/bootstrap').then(function (b) {
+  return api('/api/bootstrap', { site: site, noSiteRecovery: noSiteRecovery }).then(function (b) {
     S.user = b.me;
     var sites = b.me.sites || [];
     if (sites.length > 1) {
@@ -234,7 +270,7 @@ function renderSiteSw() {
   }).join('');
 }
 function switchSite(s) {
-  if (S.siteBusy || !S.token || (!S.siteChoice && s === S.site)) return;
+  if (S.siteBusy || S.authBusy || !S.token || (!S.siteChoice && s === S.site)) return;
   if (Object.keys(S.dirty).length && !confirm('切换工作平台会放弃尚未保存的修改，仍要切换吗？')) return;
   var valid = requestContext();
   S.siteBusy = true;
@@ -2177,30 +2213,36 @@ function closeModal() { $('#modalHost').innerHTML = ''; }
 
 /* ==================== 改密 ==================== */
 function showPwd(force) {
+  var min = S.user && S.user.unifiedCredentials ? 8 : 6;
   $('#modalHost').innerHTML = '<div class="modal"><div class="mbg"></div><div class="mbox">' +
     '<div class="mh">修改密码</div><div class="mbody">' +
     (force ? '<div class="small" style="color:#A32D2D;margin-bottom:10px">首次登录必须修改初始密码后才能使用。</div>' : '') +
     '<div class="frm"><div class="full"><label>当前密码</label><input type="password" id="pOld"></div>' +
-    '<div class="full"><label>新密码（至少 6 位）</label><input type="password" id="pNew"></div>' +
+    '<div class="full"><label>新密码（至少 ' + min + ' 位）</label><input type="password" id="pNew"></div>' +
     '<div class="full"><label>确认新密码</label><input type="password" id="pNew2"></div></div></div>' +
     '<div class="mf">' + (force ? '' : '<button class="btn ghost" onclick="closeModal()">取消</button>') +
     '<button class="btn" onclick="submitPwd()">确认修改</button></div></div></div>';
 }
 function submitPwd() {
   var button = $('#modalHost button[onclick="submitPwd()"]');
-  if (!button || button.disabled) return;
+  if (!button || button.disabled || S.authBusy) return;
   var o = $('#pOld').value, n = $('#pNew').value, n2 = $('#pNew2').value;
   if (n !== n2) return toast('两次输入的新密码不一致', true);
   button.disabled = true;
+  S.authBusy = true;
   api('/api/changepwd', { method: 'POST', body: { oldPassword: o, newPassword: n } }).then(function (j) {
+    if (j.reloginRequired) {
+      logout(true); toast('密码已修改，请重新登录');
+      return;
+    }
     closeModal(); toast('密码已修改');
     boot();
-  }).catch(function (e) { toast(e.message, true); }).finally(function () { button.disabled = false; });
+  }).catch(function (e) { if (!e.stale) toast(e.message, true); }).finally(function () { button.disabled = false; S.authBusy = false; });
 }
 
 /* ==================== 事件绑定 ==================== */
 $('#lgBtn').onclick = doLogin;
-$('#lgRetry').onclick = boot;
+$('#lgRetry').onclick = function () { boot(); };
 $('#lgCancel').onclick = function () { logout(); };
 $('#lgPwd').onkeydown = function (e) { if (e.key === 'Enter') doLogin(); };
 $('#lgUser').onkeydown = function (e) { if (e.key === 'Enter') $('#lgPwd').focus(); };

@@ -15,12 +15,15 @@ const app = createApp(App)
 const pinia = createPinia()
 app.use(pinia)
 setFeedback((type, message) => ElMessage({ type, message }))
-configureSessionExpiry(() => {
-  useSession(pinia).clear()
-  const current = router.currentRoute.value
-  if (current.name !== 'login') {
-    void router.replace({ name: 'login', query: { next: intendedRoute(current.fullPath) } })
-  }
+configureSessionExpiry({
+  generation: () => useSession(pinia).generation(),
+  expireIfCurrent: generation => {
+    if (!useSession(pinia).expireIfCurrent(generation)) return
+    const current = router.currentRoute.value
+    if (current.name !== 'login') {
+      void router.replace({ name: 'login', query: { next: intendedRoute(current.fullPath) } })
+    }
+  },
 })
 app.use(router)
 app.use(ElementPlus, { locale: zhCn })

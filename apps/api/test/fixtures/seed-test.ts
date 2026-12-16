@@ -37,6 +37,24 @@ it('seeds synthetic users in the browser test database', async () => {
       })
       await prisma.maintenanceSession.deleteMany({ where: { userId: account.id } })
     }
+    for (const project of ['desktop', 'mobile']) {
+      await prisma.$transaction(async (tx) => {
+        const username = 'e2e-unified-' + project
+        const accountId = 'maintenance-' + username
+        const { id: userId } = await tx.user.upsert({ where: { username },
+          create: { username, displayName: '测试统一账号', passwordHash },
+          update: { passwordHash, mustChangePassword: false },
+        })
+        const payload = { id: accountId, username, name: '测试维护人员', site: '注塑', sites: ['注塑'] }
+        await tx.maintenanceAccount.upsert({ where: { id: accountId }, create: { id: accountId, payload }, update: { payload } })
+        const batch = { id: accountId, digest: 'synthetic-' + project, approverId: 'browser-fixture', result: {} }
+        await tx.maintenanceIdentityBatch.upsert({ where: { id: batch.id }, create: batch, update: {} })
+        await tx.maintenanceIdentity.upsert({ where: { maintenanceAccountId: accountId },
+          create: { maintenanceAccountId: accountId, userId, batchId: batch.id, status: 'BOUND' }, update: {},
+        })
+        await tx.session.deleteMany({ where: { userId } })
+      })
+    }
   } finally {
     await prisma.$disconnect()
   }

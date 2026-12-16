@@ -17,6 +17,7 @@ export interface CurrentUser {
   legacyRole?: string
   legacyPosition?: number
   mustChangePassword: boolean
+  canManageCredentials: boolean
   permissions: UserPermissions
 }
 
@@ -34,9 +35,10 @@ export function getCurrentUser() {
 }
 
 export function logout() {
-  return request<{ ok: true }>({ url: '/auth/logout', method: 'POST', requestOptions: { showSuccess: false } })
+  return request<{ ok: true }>({ url: '/auth/logout', method: 'POST', requestOptions: { showSuccess: false, sessionExpiredOn401: false } })
 }
 
 export function changePassword(oldPassword: string, newPassword: string) {
-  return request<{ ok: true }>({ url: '/auth/change-password', method: 'POST', data: { oldPassword, newPassword } })
+  return request<{ ok: true }>({ url: '/auth/change-password', method: 'POST', data: { oldPassword, newPassword },
+    requestOptions: { sessionExpiredOn401: false } })
 }

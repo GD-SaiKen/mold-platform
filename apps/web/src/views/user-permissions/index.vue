@@ -13,7 +13,7 @@
       </ElTableColumn>
       <ElTableColumn label="操作" width="120">
         <template #default="{ row }">
-          <ElButton v-if="session.user?.permissions.admin" type="warning" plain size="small" @click="select(row)">
+          <ElButton v-if="session.user?.canManageCredentials" type="warning" plain size="small" @click="select(row)">
             重置密码
           </ElButton>
         </template>

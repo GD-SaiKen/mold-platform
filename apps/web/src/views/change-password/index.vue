@@ -24,7 +24,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { changePassword } from '@/api/auth'
 import { intendedRoute } from '@/router/access'
 import { useSession } from '@/stores/session'
 
@@ -46,8 +45,7 @@ async function submit() {
   }
   loading.value = true
   try {
-    await changePassword(oldPassword.value, newPassword.value)
-    session.clear()
+    await session.changePassword(oldPassword.value, newPassword.value)
     await router.replace({ name: 'login', query: { next: intendedRoute(route.query.next) } })
   } catch {
     // Request feedback supplies the server message.

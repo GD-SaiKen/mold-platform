@@ -49,7 +49,12 @@ test('maintenance keeps the original site picker, ledger form and spreadsheet ex
   const crossSite = await page.request.get('/api/maintenance/repairs/' + repair.id + '?site=注塑', {
     headers: { Authorization: 'Bearer ' + token },
   })
-  expect(crossSite.status()).toBe(404)
+  expect(crossSite.status()).toBe(403)
+  expect(await crossSite.json()).toMatchObject({ code: 'SITE_FORBIDDEN' })
+  const ownScope = await page.request.get('/api/maintenance/repairs/' + repair.id, {
+    headers: { Authorization: 'Bearer ' + token },
+  })
+  expect(ownScope.status()).toBe(404)
   await page.locator('#view tr').filter({ hasText: orderNo }).click()
   await expect(page.locator('#drawer')).toHaveClass(/\bon\b/)
   await page.locator('#dClose').click()
