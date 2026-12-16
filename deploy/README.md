@@ -18,6 +18,8 @@
 
 开发机使用 Node 24、pnpm 9.15.0、Docker Desktop 或 Docker Engine + Compose。从仓库根执行 `pnpm run deploy:pack`。脚本运行 lint、单测和构建，生成 `deploy/out/mold-platform-images.tar`、Compose、配置样例和带 SHA-256 的发布清单。
 
+Windows 上若 Vite 报 esbuild 无法清理系统临时文件，可把当前终端的 `TMP` 与 `TEMP` 指向一个本次构建专用的可写目录，再重跑构建；无需更改系统级环境变量。
+
 携带整个 `deploy/` 目录到内网部署机。在部署机的 `deploy/` 下执行 `node upgrade.mjs`。脚本核对包摘要，停止同一 Compose 项目中已有的应用入口并备份，再加载本地镜像。PostgreSQL 就绪后应用 Prisma 迁移，API 就绪后启动 Nginx 并检查 HTTPS API 和旧维修入口。首次启动的库可从旧快照导入账号，空白安装也可用初始管理员命令。
 
 ```powershell
@@ -56,6 +58,58 @@ docker compose -p mold-platform --env-file out/.env -f out/compose.yml run --rm 
   -e BOOTSTRAP_ADMIN_PASSWORD api node dist/modules/auth/bootstrap-admin.js --username <账号> --name <显示名>
 ```
 
+## 统一账号首批切换门禁
+
+本批不切换入口或二维码。离线包会加载固定镜像标签，演练应使用独立 Docker 主机或指向独立 daemon 的 context，避免覆盖现用镜像的标签。先用 `docker context show` 确认目标。使用独立 Compose 项目 `mold-platform-account-test`、包目录、状态目录、库、卷和 HTTPS 端口，只放合成账号及工单。任何验收不通过时，不激活生产绑定。
+
+1. 在 `deploy/` 中初始化以下演练参数，替换为实际的演练目录。核对卷名和端口；不要打印含密码的完整 Compose 配置。使用同一组参数准备数据库、备份和执行迁移，命令失败即停止。
+
+   ```powershell
+   $rehearsalProject = 'mold-platform-account-test'
+   $rehearsalBundle = (Resolve-Path 'C:/mold-release/account-rehearsal/out').Path
+   $rehearsalState = 'C:/mold-release/account-rehearsal/state'
+   $rehearsalArgs = @('--project', $rehearsalProject, '--bundle', $rehearsalBundle, '--state-dir', $rehearsalState)
+   $rehearsalCompose = @('compose', '-p', $rehearsalProject, '--project-directory', $rehearsalBundle,
+     '--env-file', (Join-Path $rehearsalBundle '.env'), '-f', (Join-Path $rehearsalBundle 'compose.yml'))
+   $rehearsalConfig = docker @rehearsalCompose config --format json | ConvertFrom-Json
+   if ($LASTEXITCODE -ne 0 -or $rehearsalConfig.volumes.postgres.name -ne "${rehearsalProject}-pgdata") {
+     throw '演练卷与预期不一致，停止升级'
+   }
+   $rehearsalDb = $rehearsalOrigin = $null
+   if (-not [uri]::TryCreate($rehearsalConfig.services.api.environment.DATABASE_URL, 'Absolute', [ref]$rehearsalDb) `
+     -or -not [uri]::TryCreate($rehearsalConfig.services.api.environment.APP_ORIGIN, 'Absolute', [ref]$rehearsalOrigin) `
+     -or $rehearsalDb.Host -ne 'postgres' -or $rehearsalDb.Port -ne 5432 `
+     -or $rehearsalDb.AbsolutePath -ne '/mold_platform_account_rehearsal' `
+     -or $rehearsalConfig.services.postgres.environment.POSTGRES_DB -ne 'mold_platform_account_rehearsal' `
+     -or $rehearsalOrigin.Scheme -ne 'https' -or $rehearsalOrigin.Port -ne 8443 `
+     -or -not ($rehearsalConfig.services.web.ports.published -contains '8443')) {
+     throw '演练库或 HTTPS 入口与预期不一致，停止升级'
+   }
+   node upgrade.mjs @rehearsalArgs --prepare-only
+   if ($LASTEXITCODE -ne 0) { throw '数据库准备或迁移失败，停止升级' }
+   ```
+
+   确认 PostgreSQL 就绪、三个统一账号迁移成功；已有数据卷时确认备份。受信任的部署机操作系统账号可在同项目的一次性 API 容器执行以下命令。`--operator` 是审计标识，部署机和 Docker 的访问控制才是命令授权来源；`bootstrap-admin` 不会自动授予凭据管理权限。
+
+   ```powershell
+   docker @rehearsalCompose run --rm --no-deps -T `
+     api node dist/modules/auth/credential-admin.js grant --target-id <主账号ID> --operator <运维审计标识>
+   ```
+
+   重置须由拥有 `canManageCredentials` 且未处于首次改密状态的操作者执行。既有权限管理页面仍只对业务管理员开放；只有凭据管理权限的操作者可持有效新模会话，从受控客户端同源调用 `POST /api/users/:id/reset-password`，按审核记录中的主账号 ID 重置，不开放权限目录。全局停用或恢复使用同一容器入口的 `set-enabled --actor-id <获权操作者ID> --target-id <主账号ID> --enabled false|true`。恢复不复活旧会话。
+
+2. 在迁移后的同一镜像中用 `node dist/modules/maintenance/maintenance-identity.cli.js review --manifest /input/scope.json` 读取范围清单 `{ "ids": ["<维护人员ID>"] }`。在受限目录保存报告，逐人核实姓名、工号、岗位、启用状态和两厂权限。相似姓名只是线索。对停用、重号和归属冲突先人工核对，不能自动绑定。审批清单含 `batchId`、`approverId`、`ids`、`entries`；`ids` 与条目一一对应。条目为 `{ maintenanceAccountId, fingerprint, decision }`；从核验报告复制该人员的指纹。决策结构：
+
+   - 关联已有主账号：`{ "kind": "bind", "userId": "<主账号ID>", "evidenceRef": "<核验凭证编号>" }`。
+   - 建立维护专用账号：`{ "kind": "create", "username": "<唯一主用户名>", "evidenceRef": "<核验凭证编号>" }`。
+   - 冻结：`{ "kind": "freeze", "reason": "<审批原因>" }`。
+
+3. 在同一个演练终端执行 `node upgrade.mjs @rehearsalArgs` 并确认退出码为 0，再验证兼容认证版本及 HTTPS 入口。经单独批准后才在目标库使用 `apply --manifest /input/approved.json`；审批文件以只读卷挂载。含 `create` 的批次首次应用时加 `--passwords-stdin`，由受限进程通过非回显 stdin 传入 UTF-8 JSON 对象（键为维护人员 ID，值为一次性临时密码，最少 8 个字符）。Compose 使用 `-T`，不得把密码放在命令行、清单、报告、终端记录或 Git。相同批次使用同一审批清单重放，不需再次提供临时密码；审核指纹变化须重新审核，不得改写原批次。
+
+4. 按已绑定、未切换、维护专用、两厂账号及同名冲突分别验收。对照主账号、厂区权限、历史工单、考勤及审计；只有审批单涉及的身份、废弃凭据和会话可以变化。检查两边分别登录、单边退出、改密后的跨平台撤销、旧页分页及报表。保留审批、应用和验收记录。开始处置后两条全量导入链路均禁止覆盖数据库。
+
+5. 回退只切回旧页面资源，**保留本批认证 API、迁移与当前数据**。记录已验收兼容版本的 `manifest.json` SHA-256、提交及 API 镜像 ID。旧密码或切换前的旧令牌仍应失败。发现错绑即暂停后续批次，重新核验后用新批次及 `freeze --manifest /input/freeze.json` 冻结，撤销维护会话并保留原关联及审计；恢复须经专项修正和演练，不删除绑定。此门禁优先于下节旧库迁移回退说明：激活绑定后不得回滚认证 API、用旧快照替换数据库或恢复废弃密码。
+
 ## 恢复与回退
 
 ### 备份恢复验证
@@ -64,11 +118,11 @@ docker compose -p mold-platform --env-file out/.env -f out/compose.yml run --rm 
 
 若需恢复上一发布，使用 `docker image load -i previous-images.tar`，按 `previous-images.json` 把当时 API、Web 镜像 ID 分别标为 `mold-platform-api:offline`、`mold-platform-web:offline`。用已备份的 Compose 和配置指向恢复后验证的库。先确认兼容的迁移版本，再启动应用和入口。
 
-### 新版尚未接受业务写入
+### 旧库迁移：新版尚未接受业务写入且未激活统一账号绑定
 
 停止新版入口，将域名或代理切回保持停写的旧实例。校验旧快照、入口和典型查询，解除旧端停写。新版库与演练记录可保留用于排查。
 
-### 新版已接受业务写入
+### 旧库迁移：新版已接受业务写入但未激活统一账号绑定
 
 1. 停止新版 Web 和 API，记录截止时点并备份新版 PostgreSQL。保持旧平台停写。`$transfer` 与迁移步骤指向同一受控目录，确认每条命令成功后继续。
 
