@@ -3,7 +3,7 @@ import { CredentialService } from '@/modules/auth/credential.service'
 import { AuthService, digestSession } from '@/modules/auth/auth.service'
 import type { ChangePasswordDto, LoginDto } from '@/modules/auth/dto/credentials.dto'
 import type { MaintenanceSessionUserVo } from '@/modules/maintenance/vo/maintenance-session-user.vo'
-import { MaintenanceIdentityService } from './maintenance-identity.service'
+import { MaintenanceAccessRevokedException, MaintenanceIdentityService } from './maintenance-identity.service'
 import { MaintenanceQueryService, type MaintenanceReadQueries } from './maintenance-query.service'
 import { MaintenanceRepository, type MaintenanceState } from './maintenance.repository'
 
@@ -132,6 +132,9 @@ export class MaintenanceService {
           }
         }
       } catch (error) {
+        if (error instanceof MaintenanceAccessRevokedException) {
+          return legacyJson(error.getStatus(), { error: error.message, code: 'MAINTENANCE_ACCESS_REVOKED' })
+        }
         if (error instanceof HttpException && error.getStatus() < 500) return legacyJson(error.getStatus(), { error: error.message })
         throw error
       }

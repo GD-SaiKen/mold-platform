@@ -88,9 +88,12 @@ function staleResponse() {
 }
 function api(path, opt) {
   opt = opt || {};
-  var valid = requestContext();
   var method = opt.method || 'GET';
   var writing = method !== 'GET';
+  var token = S.token;
+  // 认证请求不绑定厂区代次：同一个令牌的退出或改密结果必须生效。
+  var valid = writing && ['/api/login', '/api/logout', '/api/changepwd'].includes(path)
+    ? function () { return token === S.token; } : requestContext();
   if (writing && S.siteBusy && path !== '/api/logout') return Promise.reject(new Error('正在切换平台，请稍后操作'));
   var h = { 'Content-Type': 'application/json' };
   if (S.token) h.Authorization = 'Bearer ' + S.token;
@@ -102,6 +105,12 @@ function api(path, opt) {
           if (!valid()) throw staleResponse();
           var protectedRequest = Boolean(S.token) && path !== '/api/login' && path !== '/api/logout';
           if (protectedRequest && r.status === 401) logout(true);
+          if (protectedRequest && r.status === 403 && j && j.code === 'MAINTENANCE_ACCESS_REVOKED') {
+            clearSiteView();
+            recovery(errMsg(j), true);
+            if (writing) throw requestError(errMsg(j), 403);
+            throw staleResponse();
+          }
           if (protectedRequest && r.status === 403 && j && j.code === 'SITE_FORBIDDEN' && !opt.noSiteRecovery) {
             recoverSite();
             if (writing) throw requestError(errMsg(j), 403);
@@ -185,12 +194,16 @@ function recovery(message, retry) {
   $('#lgStatus').textContent = message;
   $('#lgRetry').classList.toggle('hidden', !retry);
 }
-function recoverSite() {
+function clearSiteView() {
   S.version++; S.viewVersion++;
-  S.site = ''; S.boot = null; S.siteChoice = null; S.siteBusy = true; S.bootBusy = false;
+  S.site = ''; S.user = null; S.boot = null; S.siteChoice = null; S.siteBusy = false; S.bootBusy = false;
   localStorage.removeItem('rp_site');
   closeDrawer(); closeModal(); resetLists();
   $('#view').replaceChildren();
+}
+function recoverSite() {
+  clearSiteView();
+  S.siteBusy = true;
   recovery('当前厂区不可用，正在重新读取权限…', false);
   var valid = requestContext();
   return api('/api/me', { site: '', noSiteRecovery: true }).then(function (j) {

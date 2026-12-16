@@ -26,6 +26,7 @@ import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { intendedRoute } from '@/router/access'
 import { useSession } from '@/stores/session'
+import { RequestError } from '@/utils/request'
 
 const session = useSession()
 const route = useRoute()
@@ -47,8 +48,10 @@ async function submit() {
   try {
     await session.changePassword(oldPassword.value, newPassword.value)
     await router.replace({ name: 'login', query: { next: intendedRoute(route.query.next) } })
-  } catch {
-    // Request feedback supplies the server message.
+  } catch (error) {
+    if (error instanceof RequestError && error.status === 401 && !session.user) {
+      await router.replace({ name: 'login', query: { next: intendedRoute(route.query.next) } })
+    }
   } finally {
     loading.value = false
   }

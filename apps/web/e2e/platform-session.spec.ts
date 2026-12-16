@@ -78,3 +78,67 @@ test('keeps the session when sign-out disconnects and legacy password change ask
   expect(oldLogin.status()).toBe(401)
   await loginOldPage(page, username, newPassword)
 })
+
+test('applies a pending legacy sign-out even when a site recovery starts first', async ({ page }) => {
+  await page.goto('/repair.html')
+  await loginOldPage(page, 'e2e-maintenance-reader', fixturePassword)
+  let releaseOrders!: () => void
+  let releaseLogout!: () => void
+  const orders = new Promise<void>(resolve => { releaseOrders = resolve })
+  const logout = new Promise<void>(resolve => { releaseLogout = resolve })
+  await page.route('**/api/maintenance/repairs?**', async route => {
+    await orders
+    await route.fulfill({ status: 403, json: { code: 'SITE_FORBIDDEN', error: '厂区已变更' } })
+  })
+  await page.route('**/api/maintenance/logout', async route => {
+    await logout
+    await route.continue()
+  })
+  try {
+    if (await page.locator('#menuBtn').isVisible()) await page.locator('#menuBtn').click()
+    const orderRequest = page.waitForRequest('**/api/maintenance/repairs?**')
+    await page.locator('#nav [data-v="ledger"]').click()
+    await orderRequest
+    const logoutRequest = page.waitForRequest('**/api/maintenance/logout')
+    await page.locator('#btnOut').click()
+    await logoutRequest
+    const recovery = page.waitForResponse('**/api/maintenance/me?**')
+    releaseOrders()
+    expect((await recovery).status()).toBe(200)
+    releaseLogout()
+    await expect(page.locator('#lgUser')).toBeVisible()
+    expect(await page.evaluate(() => localStorage.getItem('rp_token'))).toBeNull()
+  } finally {
+    releaseOrders()
+    releaseLogout()
+  }
+})
+
+test('clears the visible legacy work area if no maintenance site remains authorized', async ({ page }) => {
+  await page.goto('/repair.html')
+  await loginOldPage(page, 'e2e-maintenance-reader', fixturePassword)
+  await page.route('**/api/maintenance/repairs?**', route => route.fulfill({
+    status: 403, json: { code: 'MAINTENANCE_ACCESS_REVOKED', error: '没有维护平台准入' },
+  }))
+  if (await page.locator('#menuBtn').isVisible()) await page.locator('#menuBtn').click()
+  await page.locator('#nav [data-v="ledger"]').click()
+  await expect(page.locator('#lgStatus')).toContainText('没有维护平台准入')
+  await expect(page.locator('#app')).toBeHidden()
+  await expect(page.locator('#view')).toBeEmpty()
+})
+
+test('takes an expired new-mold password form back to sign-in', async ({ page, baseURL }) => {
+  const headers = { Origin: new URL(baseURL!).origin }
+  const login = await page.request.post('/api/auth/login', { headers,
+    data: { username: 'e2e-admin', password: fixturePassword },
+  })
+  expect(login.status()).toBe(200)
+  await page.goto('/change-password')
+  await expect(page.getByRole('heading', { name: '修改密码' })).toBeVisible()
+  expect((await page.request.post('/api/auth/logout', { headers })).status()).toBe(200)
+  await page.locator('#old-password').fill(fixturePassword)
+  await page.locator('#new-password').fill('browser-fixture-updated-password')
+  await page.locator('#confirm-password').fill('browser-fixture-updated-password')
+  await page.getByRole('button', { name: '保存' }).click()
+  await expect(page).toHaveURL(/\/login(?:\?|$)/)
+})

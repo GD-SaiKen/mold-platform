@@ -52,6 +52,10 @@ export function maintenanceSites(payload: Record<string, unknown>): string[] {
   return sites.includes(site) ? [site] : []
 }
 
+export class MaintenanceAccessRevokedException extends ForbiddenException {
+  constructor() { super('没有维护平台准入') }
+}
+
 @Injectable()
 export class MaintenanceIdentityService {
   constructor(private readonly repository: MaintenanceIdentityRepository, private readonly auth: AuthService,
@@ -160,7 +164,7 @@ export class MaintenanceIdentityService {
   private requireBound(identity: Identity | null) {
     if (!identity?.userId || identity.status !== 'BOUND') throw new UnauthorizedException('维护平台账号或会话无效')
     const payload = identity.account.payload as Record<string, unknown>
-    if (payload.disabled || !maintenanceSites(payload).length) throw new ForbiddenException('没有维护平台准入')
+    if (payload.disabled || !maintenanceSites(payload).length) throw new MaintenanceAccessRevokedException()
     return { id: identity.account.id, payload, userId: identity.userId }
   }
 

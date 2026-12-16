@@ -39,6 +39,7 @@ describe('维护平台账号切换', () => {
       await prisma.maintenanceIdentity.deleteMany({ where: { maintenanceAccountId: filter } })
       await prisma.maintenanceIdentityBatch.deleteMany({ where: { id: filter } })
       await prisma.maintenanceOrder.deleteMany({ where: { id: filter } })
+      await prisma.maintenanceAttendance.deleteMany({ where: { month: filter } })
       await prisma.maintenanceAccount.deleteMany({ where: { id: filter } })
       const users = await prisma.user.findMany({ where: { username: filter }, select: { id: true } })
       await prisma.auditLog.deleteMany({ where: { OR: [{ entityId: filter }, { entityId: { in: users.map(({ id }) => id) } }] } })
@@ -125,6 +126,11 @@ describe('维护平台账号切换', () => {
     const stored = await prisma.maintenanceOrder.findUniqueOrThrow({ where: { id: orderId } })
     expect(stored.payload).toEqual({ id: orderId, site: '压铸', no: 'SITE-TEST' })
     expect(stored.deletedAt).toBeNull()
+    await prisma.maintenanceAccount.update({ where: { id: existing.id }, data: {
+      payload: { ...existing.payload, siteScopeExplicit: true, sites: [] },
+    } })
+    const blocked = await client.get('/api/maintenance/bootstrap?site=注塑').expect(403)
+    expect(blocked.body).toMatchObject({ code: 'MAINTENANCE_ACCESS_REVOKED' })
   })
 
   it('blocksUnverifiedOrStaleBatch', async () => {
@@ -180,6 +186,16 @@ describe('维护平台账号切换', () => {
     const only = await personnel('replay-only')
     const target = await master('replay-master')
     const operator = await master('replay-operator', { canManageCredentials: true })
+    const priorOrder = await prisma.maintenanceOrder.create({ data: { id: prefix + 'replay-order', payload: {
+      id: prefix + 'replay-order', site: '注塑', reporter: existing.payload.name,
+      log: [{ by: existing.payload.name, action: '开单' }],
+    } } })
+    const priorAttendance = await prisma.maintenanceAttendance.create({ data: {
+      month: prefix + 'replay-attendance', payload: { people: [{ id: existing.id, name: existing.payload.name, days: 21 }] },
+    } })
+    const priorAudit = await prisma.auditLog.create({ data: { entity: 'maintenanceOrder', entityId: priorOrder.id,
+      actorName: existing.payload.name, action: 'create', changes: { reporterId: existing.id },
+    } })
     const legacy = await post(agent(), 'maintenance/login', { username: existing.id, password: oldPassword }).expect(200)
     const service = app.get(MaintenanceIdentityService)
     const ids = [existing.id, only.id]
@@ -197,6 +213,10 @@ describe('维护平台账号切换', () => {
     expect((await prisma.user.findUniqueOrThrow({ where: { id: target.id } })).passwordHash).toBe(target.passwordHash)
     expect(await prisma.maintenanceSession.count({ where: { digest: createHash('sha256').update(legacy.body.token).digest('hex') } })).toBe(0)
     await expect(service.apply(manifest, new Map())).resolves.toEqual({ ...result, status: 'already-applied' })
+    expect(await prisma.maintenanceOrder.findUniqueOrThrow({ where: { id: priorOrder.id } })).toEqual(priorOrder)
+    expect(await prisma.maintenanceAttendance.findUniqueOrThrow({ where: { month: priorAttendance.month } })).toEqual(priorAttendance)
+    expect(await prisma.auditLog.findUniqueOrThrow({ where: { id: priorAudit.id } })).toEqual(priorAudit)
+    expect(await prisma.auditLog.count({ where: { entity: 'maintenanceIdentity', entityId: existing.id, action: 'bind' } })).toBe(1)
     await expect(service.apply({ ...manifest, entries: entries.map(entry => ({ ...entry, decision: { kind: 'freeze', reason: 'other' } })) }, new Map()))
       .rejects.toHaveProperty('status', 409)
     const cookie = agent()
