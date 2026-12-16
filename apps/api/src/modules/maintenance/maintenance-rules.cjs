@@ -200,7 +200,8 @@ module.exports = async function handleMaintenance(req, db, credentials, revokeSe
       admin: !!u.admin, repairTeam: !!u.repairTeam, repairLeader: !!u.repairLeader,
       dept: u.dept || '', title: u.title || '', wr: writeRoleOf(u), wrYz: writeRoleOf(u, '压铸'), caps,
       site: u.site || '注塑', sites: userSites(u),
-      mustChangePwd: !!u.mustChangePwd
+      mustChangePwd: !!u.mustChangePwd,
+      ...(u.unifiedCredentials ? { unifiedCredentials: true } : {})
     };
   }
 
@@ -782,7 +783,8 @@ module.exports = async function handleMaintenance(req, db, credentials, revokeSe
       const token = h.startsWith('Bearer ') ? h.slice(7) : '';
       const session = token && db.sessions[digest(token)];
       const personnel = db.users.find((x) => x.id === (identity?.id ?? session?.userId) && !x.disabled);
-      const user = personnel && identity ? { ...personnel, username: identity.username, mustChangePwd: identity.mustChangePassword } : personnel;
+      const user = personnel && identity ? { ...personnel, username: identity.username,
+        mustChangePwd: identity.mustChangePassword, unifiedCredentials: true } : personnel;
 
       if (!user) return json(401, { error: '未登录' });
       if (user.mustChangePwd && !['/api/me', '/api/changepwd', '/api/logout'].includes(p)) {
@@ -837,6 +839,7 @@ module.exports = async function handleMaintenance(req, db, credentials, revokeSe
         });
       }
 
+      // 分页查询按厂区取数；其余单号路由在业务处理前先核对工单所属厂区。
       const repairRoute = p.match(/^\/api\/repairs\/([\w-]+)(?:\/|$)/);
       if (repairRoute && !queries) {
         const repair = db.repairs.find((item) => item.id === repairRoute[1]);

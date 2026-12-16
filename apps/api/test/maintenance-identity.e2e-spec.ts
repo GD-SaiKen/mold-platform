@@ -102,7 +102,9 @@ describe('维护平台账号切换', () => {
     const account = await master('site-master')
     const login = await post(agent(), 'maintenance/login', { username: existing.id, password: oldPassword }).expect(200)
     const bearer = 'Bearer ' + login.body.token
-    await prisma.maintenanceAccount.update({ where: { id: existing.id }, data: { payload: { ...existing.payload, sites: ['注塑'] } } })
+    await prisma.maintenanceAccount.update({ where: { id: existing.id }, data: {
+      payload: { ...existing.payload, admin: true, siteScopeExplicit: true, sites: ['注塑'] },
+    } })
     const client = agent()
     const path = '/api/maintenance/repairs'
     await client.get(path + '?site=注塑').set('Authorization', bearer).expect(200)
@@ -115,6 +117,14 @@ describe('维护平台账号切换', () => {
     await client.get(path + '/' + orderId + '?site=压铸').expect(403)
     await client.put(path + '/' + orderId + '?site=压铸').set('Origin', origin).send({ defect: '不应保存' }).expect(403)
     await client.put(path + '/' + orderId).set('Origin', origin).send({ defect: '不应保存' }).expect(404)
+    for (const action of ['claim', 'urge', 'accept']) {
+      await client.post(path + '/' + orderId + '/' + action + '?site=注塑')
+        .set('Origin', origin).send({ result: '合格' }).expect(404)
+    }
+    await client.delete(path + '/' + orderId).set('Origin', origin).expect(404)
+    const stored = await prisma.maintenanceOrder.findUniqueOrThrow({ where: { id: orderId } })
+    expect(stored.payload).toEqual({ id: orderId, site: '压铸', no: 'SITE-TEST' })
+    expect(stored.deletedAt).toBeNull()
   })
 
   it('blocksUnverifiedOrStaleBatch', async () => {
@@ -138,6 +148,31 @@ describe('维护平台账号切换', () => {
     await expect(service.apply({ ...manifest, ids: [one.id], entries: entries.filter(row => row.maintenanceAccountId === one.id) }, new Map()))
       .rejects.toHaveProperty('status', 409)
     expect(await prisma.maintenanceIdentity.count({ where: { maintenanceAccountId: { in: ids } } })).toBe(0)
+  })
+
+  it('requires remediation or freeze for duplicate employee numbers and disabled primary identities', async () => {
+    const duplicateA = await personnel('dup-a')
+    const duplicateB = await personnel('dup-b')
+    const disabledMatch = await personnel('disabled-match')
+    const operator = await master('conflict-operator', { canManageCredentials: true })
+    const empNo = prefix + '-dup'
+    for (const row of [duplicateA, duplicateB]) {
+      await prisma.maintenanceAccount.update({ where: { id: row.id }, data: { payload: { ...row.payload, empNo } } })
+    }
+    const disabledEmpNo = prefix + '-disabled'
+    await prisma.maintenanceAccount.update({ where: { id: disabledMatch.id }, data: {
+      payload: { ...disabledMatch.payload, empNo: disabledEmpNo, name: '停用核验夹具' },
+    } })
+    await master('disabled-primary', { displayName: '停用核验夹具', employeeNo: disabledEmpNo, enabled: false })
+    const service = app.get(MaintenanceIdentityService)
+    for (const row of [duplicateA, disabledMatch]) {
+      const [review] = await service.review([row.id])
+      const entries: ApprovedBatch['entries'] = [{ maintenanceAccountId: row.id, fingerprint: review.fingerprint,
+        decision: { kind: 'create', username: row.id + '-new', evidenceRef: 'synthetic-review' } }]
+      await expect(service.apply({ batchId: row.id + '-review', approverId: operator.id, entries, ids: [row.id] },
+        new Map([[row.id, 'one-use-secret']]))).rejects.toHaveProperty('status', 409)
+      expect(await prisma.maintenanceIdentity.findUnique({ where: { maintenanceAccountId: row.id } })).toBeNull()
+    }
   })
 
   it('replayDoesNotRewriteIdentity', async () => {
@@ -172,6 +207,30 @@ describe('维护平台账号切换', () => {
     await post(cookie, 'maintenance/auth/change-password', { oldPassword: temp, newPassword: 'maintenance-new' }).expect(200)
     await cookie.get('/api/maintenance/auth/me').expect(401)
     await post(cookie, 'maintenance/auth/login', { username: newName, password: 'maintenance-new' }).expect(200)
+  })
+
+  it('freezes the maintenance identity without ending the new-mold session', async () => {
+    const existing = await personnel('freeze-personnel')
+    const target = await master('freeze-primary')
+    const operator = await master('freeze-operator', { canManageCredentials: true })
+    await markBound(existing.id, target.id, 'freeze-initial')
+    const client = agent()
+    const credentials = { username: target.username, password }
+    await post(client, 'auth/login', credentials).expect(200)
+    await post(client, 'maintenance/auth/login', credentials).expect(200)
+    const { body } = await post(client, 'maintenance/login', credentials).expect(200)
+    const service = app.get(MaintenanceIdentityService)
+    const ids = [existing.id]
+    const [review] = await service.review(ids)
+    await service.apply({ ids, batchId: prefix + 'freeze', approverId: operator.id, entries: [{
+      maintenanceAccountId: existing.id, fingerprint: review.fingerprint, decision: { kind: 'freeze', reason: 'synthetic-review' },
+    }] }, new Map(), true)
+    await client.get('/api/auth/me').expect(200)
+    await client.get('/api/maintenance/auth/me').expect(401)
+    await client.get('/api/maintenance/me').set('Authorization', 'Bearer ' + body.token).expect(401)
+    await post(client, 'maintenance/login', { username: existing.id, password: oldPassword }).expect(401)
+    expect(await prisma.maintenanceIdentity.findUnique({ where: { maintenanceAccountId: existing.id } }))
+      .toMatchObject({ userId: target.id, status: 'FROZEN' })
   })
 
   it('replacementCannotCrossCutover', async () => {

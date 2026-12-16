@@ -55,6 +55,8 @@ describe('account HTTP contract', () => {
     const total = (await agent.get(url).expect(200)).body.data.total
     const account = await user('maintenance-only', true)
     await prisma.user.update({ where: { id: account.id }, data: { moldAccess: false } })
+    const disabled = await user('scoped-disabled')
+    await prisma.user.update({ where: { id: disabled.id }, data: { enabled: false } })
     const token = randomBytes(32).toString('hex')
     const digest = createHash('sha256').update(token).digest('hex')
     await prisma.session.create({ data: { userId: account.id, digest, expiresAt: new Date(Date.now() + 60_000) } })
@@ -63,6 +65,7 @@ describe('account HTTP contract', () => {
     await request(app.getHttpServer()).get('/api/auth/me').set('Cookie', `mold_session=${token}`).expect(401)
     const options = (await agent.get('/api/users/options').expect(200)).body.data
     expect(options.map(({ id: optionId }: { id: string }) => optionId)).not.toContain(account.id)
+    expect(options.map(({ id: optionId }: { id: string }) => optionId)).not.toContain(disabled.id)
     expect((await agent.get(url).expect(200)).body.data.total).toBe(total)
     await agent.post('/api/molds').set('Origin', origin).send({ code: id, species: '准入测试',
       assignments: [{ role: '模钳工', userId: account.id }],

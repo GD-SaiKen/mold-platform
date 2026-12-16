@@ -100,6 +100,10 @@ export class MaintenanceIdentityService {
         if (!reviewed || row.fingerprint !== reviewed.fingerprint || (!freezeOnly && reviewed.status !== 'LEGACY')) {
           throw new ConflictException('核验记录已变化或已处置，请重新审核')
         }
+        if (row.decision.kind !== 'freeze' && (reviewed.conflicts.includes('duplicate_employee_no')
+          || reviewed.conflicts.includes('primary_disabled') || reviewed.conflicts.includes('duplicate_primary_employee_no'))) {
+          throw new ConflictException('存在重复工号或停用冲突，请重新核验或冻结')
+        }
         if (row.decision.kind === 'bind' && (!candidate?.moldAccess || !candidate.enabled || candidate.bound)) {
           throw new ConflictException('目标主账号未核验、已停用或已绑定')
         }
@@ -180,8 +184,10 @@ export class MaintenanceIdentityService {
       const matches = users.filter(user => same(payload.username, user.username) || same(payload.name, user.displayName)
         || same(payload.empNo, user.employeeNo))
       const duplicateEmployeeNo = !!text(payload.empNo) && personnel.some(row => row.id !== id && same(row.payload.empNo, payload.empNo))
+      const duplicatePrimaryEmployeeNo = matches.filter(user => same(payload.empNo, user.employeeNo)).length > 1
       const conflicts = [matches.length > 1 && 'multiple_candidates', duplicateEmployeeNo && 'duplicate_employee_no',
-        !!payload.disabled && 'maintenance_disabled', matches.some(user => !user.enabled) && 'primary_disabled'].filter(Boolean)
+        duplicatePrimaryEmployeeNo && 'duplicate_primary_employee_no', !!payload.disabled && 'maintenance_disabled',
+        matches.some(user => !user.enabled) && 'primary_disabled'].filter(Boolean)
       return { id, name: text(payload.name), username: text(payload.username), employeeNo: text(payload.empNo),
         sites: maintenanceSites(payload), disabled: !!payload.disabled, pending: payload.pendingIdentityReview === true, userId: record?.userId ?? null,
         status: record?.status ?? 'LEGACY', conflicts,

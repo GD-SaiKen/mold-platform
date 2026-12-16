@@ -8,7 +8,7 @@ export class UsersRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   permissions(query: PaginationDto) {
-    const where = { moldAccess: true }
+    const where = { enabled: true, moldAccess: true }
     return this.prisma.$transaction([
       this.prisma.user.findMany({
         ...pagination(query),
