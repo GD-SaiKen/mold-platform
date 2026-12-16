@@ -39,7 +39,7 @@ export class AuthController {
   @SessionAccess('password-change')
   @ApiWrappedResponse(OkVo)
   async logout(@Req() request: SessionRequest, @Res({ passthrough: true }) response: Response) {
-    const result = await this.auth.logout(request.sessionDigest)
+    const result = await this.auth.logout('MOLD_COOKIE', request.sessionDigest)
     response.clearCookie(sessionCookie, cookieOptions())
     return result
   }

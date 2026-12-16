@@ -30,6 +30,7 @@ model User {
   legacyRole             String?   @map("legacy_role")
   legacyPosition         Int?      @map("legacy_position")
   enabled                Boolean   @default(true)
+  moldAccess             Boolean   @default(true) @map("mold_access")
   sessions               Session[]
   mcpIdentities          McpIdentity[]
   agentWriteProposals    AgentWriteProposal[]
@@ -146,10 +147,17 @@ model AgentNotification {
   @@map("agent_notifications")
 }
 
+enum SessionAudience {
+  MOLD_COOKIE
+  MAINTENANCE_COOKIE
+  MAINTENANCE_LEGACY_BEARER
+}
+
 model Session {
   digest     String   @id
   userId     String   @map("user_id")
   expiresAt  DateTime @db.Timestamptz(3) @map("expires_at")
+  audience   SessionAudience @default(MOLD_COOKIE)
   user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])

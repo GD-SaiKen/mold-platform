@@ -1,5 +1,5 @@
 import 'reflect-metadata'
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import type { INestApplication } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 import bcrypt from 'bcryptjs'
@@ -46,6 +46,36 @@ describe('account HTTP contract', () => {
 
   const login = (agent: ReturnType<typeof request.agent>, username: string, password = 'initial-credential') =>
     agent.post('/api/auth/login').set('Origin', origin).send({ username, password })
+
+  it('maintenanceOnlyCannotBecomeMoldActor', async () => {
+    const operator = await user('scope-operator', true)
+    const agent = request.agent(app.getHttpServer())
+    await login(agent, operator.username).expect(200)
+    const url = '/api/users/permissions?pageSize=100'
+    const total = (await agent.get(url).expect(200)).body.data.total
+    const account = await user('maintenance-only', true)
+    await prisma.user.update({ where: { id: account.id }, data: { moldAccess: false } })
+    const token = randomBytes(32).toString('hex')
+    const digest = createHash('sha256').update(token).digest('hex')
+    await prisma.session.create({ data: { userId: account.id, digest, expiresAt: new Date(Date.now() + 60_000) } })
+
+    await login(request.agent(app.getHttpServer()), account.username).expect(401)
+    await request(app.getHttpServer()).get('/api/auth/me').set('Cookie', `mold_session=${token}`).expect(401)
+    const options = (await agent.get('/api/users/options').expect(200)).body.data
+    expect(options.map(({ id: optionId }: { id: string }) => optionId)).not.toContain(account.id)
+    expect((await agent.get(url).expect(200)).body.data.total).toBe(total)
+    await agent.post('/api/molds').set('Origin', origin).send({ code: id, species: '准入测试',
+      assignments: [{ role: '模钳工', userId: account.id }],
+    }).expect(400)
+  })
+
+  it('rejects a session from a different audience even in the mold cookie', async () => {
+    const account = await user('maintenance-audience')
+    const token = randomBytes(32).toString('hex')
+    const digest = createHash('sha256').update(token).digest('hex')
+    await prisma.session.create({ data: { digest, userId: account.id, audience: 'MAINTENANCE_COOKIE', expiresAt: new Date(Date.now() + 60_000) } })
+    await request(app.getHttpServer()).get('/api/auth/me').set('Cookie', `mold_session=${token}`).expect(401)
+  })
 
   it('upgrades a legacy credential after successful verification', async () => {
     const account = await user('legacy', false, true)

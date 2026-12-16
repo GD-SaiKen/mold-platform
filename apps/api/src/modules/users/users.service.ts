@@ -19,21 +19,21 @@ export class UsersService {
 
   options() {
     return this.prisma.user.findMany({
-      where: { enabled: true },
+      where: { enabled: true, moldAccess: true },
       orderBy: [{ displayName: 'asc' }, { id: 'asc' }],
       select: { id: true, displayName: true, roles: true, repairTeam: true, legacyRole: true, legacyPosition: true },
     })
   }
 
   async getActiveActor(id: string, tx: Prisma.TransactionClient = this.prisma) {
-    const user = await tx.user.findFirst({ where: { id, enabled: true }, select: currentUserSelect })
+    const user = await tx.user.findFirst({ where: { id, enabled: true, moldAccess: true }, select: currentUserSelect })
     return user ? mapCurrentUser(user) : null
   }
 
   async requireEnabled(tx: Prisma.TransactionClient, ids: string[]): Promise<void> {
     const distinct = Array.from(new Set(ids))
     if (!distinct.length) return
-    const count = await tx.user.count({ where: { id: { in: distinct }, enabled: true } })
+    const count = await tx.user.count({ where: { id: { in: distinct }, enabled: true, moldAccess: true } })
     if (count !== distinct.length) throw new BadRequestException('所选人员不存在或已停用')
   }
 }

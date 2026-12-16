@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { BadRequestException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common'
 import { PrismaService } from '@/common/prisma/prisma.service'
+import type { Prisma, SessionAudience } from '@/generated/prisma/client'
 import { AuditService } from '@/modules/audit/audit.service'
 import { CredentialService } from './credential.service'
 import { currentUserSelect, mapCurrentUser } from './current-user'
@@ -25,11 +26,11 @@ export class AuthService {
   async login(input: LoginDto) {
     const account = await this.prisma.user.findUnique({
       where: { username: input.username.trim() },
-      select: { ...currentUserSelect, enabled: true, passwordHash: true, legacySalt: true,
+      select: { ...currentUserSelect, enabled: true, moldAccess: true, passwordHash: true, legacySalt: true,
         temporaryPassword: true, temporaryPasswordUsed: true },
     })
     const matches = await this.credentials.verify(input.password, account?.passwordHash ?? dummyHash, account?.legacySalt ?? null)
-    if (!account?.enabled || !matches || account.temporaryPasswordUsed) {
+    if (!account?.enabled || !account.moldAccess || !matches || account.temporaryPasswordUsed) {
       throw new UnauthorizedException('用户名或密码错误')
     }
 
@@ -37,30 +38,31 @@ export class AuthService {
     const token = randomBytes(32).toString('hex')
     const user = await this.prisma.$transaction(async (tx) => {
       const result = await tx.user.updateMany({
-        where: { id: account.id, enabled: true, passwordHash: account.passwordHash, temporaryPasswordUsed: false },
+        where: { id: account.id, enabled: true, moldAccess: true, passwordHash: account.passwordHash, temporaryPasswordUsed: false },
         data: { passwordHash, legacySalt: null, temporaryPasswordUsed: account.temporaryPassword },
       })
       if (!result.count) throw new UnauthorizedException('凭据已变更，请重新登录')
       await tx.session.deleteMany({ where: { userId: account.id, expiresAt: { lte: new Date() } } })
       await tx.session.create({
-        data: { userId: account.id, digest: digestSession(token), expiresAt: new Date(Date.now() + sessionMaxAge) },
+        data: { userId: account.id, audience: 'MOLD_COOKIE', digest: digestSession(token), expiresAt: new Date(Date.now() + sessionMaxAge) },
       })
       return tx.user.findUniqueOrThrow({ where: { id: account.id }, select: currentUserSelect })
     })
     return { token, user: mapCurrentUser(user) }
   }
 
-  async session(digest: string): Promise<CurrentUserVo> {
-    const session = await this.prisma.session.findFirst({
-      where: { digest, expiresAt: { gt: new Date() }, user: { enabled: true } },
+  async session(audience: SessionAudience, digest: string, tx: Prisma.TransactionClient = this.prisma): Promise<CurrentUserVo> {
+    const session = await tx.session.findFirst({
+      where: { digest, audience, expiresAt: { gt: new Date() },
+        user: { enabled: true, ...(audience === 'MOLD_COOKIE' ? { moldAccess: true } : {}) } },
       select: { user: { select: currentUserSelect } },
     })
     if (!session) throw new UnauthorizedException('登录已失效，请重新登录')
     return mapCurrentUser(session.user)
   }
 
-  async logout(digest: string) {
-    await this.prisma.session.deleteMany({ where: { digest } })
+  async logout(audience: SessionAudience, digest: string, tx: Prisma.TransactionClient = this.prisma) {
+    await tx.session.deleteMany({ where: { digest, audience } })
     return { ok: true } as const
   }
 

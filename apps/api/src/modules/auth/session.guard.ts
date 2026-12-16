@@ -28,7 +28,7 @@ export class SessionGuard implements CanActivate {
     const token = entry?.slice(sessionCookie.length + 1)
     if (!token || !/^[a-f\d]{64}$/.test(token)) throw new UnauthorizedException('请先登录')
     request.sessionDigest = digestSession(token)
-    request.user = await this.auth.session(request.sessionDigest)
+    request.user = await this.auth.session('MOLD_COOKIE', request.sessionDigest)
     if (request.user.mustChangePassword && access !== 'password-change') throw new ForbiddenException('请先修改密码')
     if (access === 'admin' && !request.user.permissions.admin) throw new ForbiddenException('仅管理员可执行此操作')
     return true

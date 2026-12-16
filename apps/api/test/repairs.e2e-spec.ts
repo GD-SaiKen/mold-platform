@@ -43,6 +43,14 @@ afterAll(async () => {
   await app?.close()
 })
 
+it('rejects a maintenance-only account as a repair assignee', async () => {
+  const admin = await login('准入管理员', true)
+  const person = await prisma.user.create({ data: {
+    username: key + '仅维护', displayName: '仅维护', repairTeam: true, moldAccess: false, passwordHash: await bcrypt.hash(password, 4),
+  } })
+  await admin.post('/api/repairs').set('Origin', origin).send({ moldNo: key, defect: '准入测试', repairerId: person.id }).expect(400)
+})
+
 it('assigns unique numbers and safely claims, progresses and links an NG order', async () => {
   const [reporter, teamA, teamB, admin] = await Promise.all([
     login('报修人'), login('钳工甲', false, true), login('钳工乙', false, true), login('管理员', true),
