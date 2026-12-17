@@ -16,7 +16,7 @@ import { useMaintenanceSession } from '@/stores/maintenance-session'
 
 it.each([
   ['summaryRetry', '重试汇总不会丢弃正在加载的列表'],
-  ['siteIntent', '清除深链期间再次选择当前厂区时保留最新选择'],
+  ['siteIntent', '清除深链期间点回当前厂区时保留页码和打开的详情'],
   ['pageWithoutSummary', '汇总失败时显示 20 条，翻页后仍能按深链加载工单详情'],
 ] as const)('%s: %s', { timeout: 60_000 }, async (scenario, _description) => {
   const requests: { url: string; page?: number }[] = []
@@ -60,6 +60,9 @@ it.each([
     await flushPromises()
     expect(root.text()).toContain('汇总失败')
     if (scenario === 'siteIntent') {
+      const detailRoute = { ...router.currentRoute.value.query }
+      expect(detailRoute).toEqual({ site: '注塑', page: '2', id: 'unit-24' })
+      expect(document.body.textContent).toContain('单位测试历史')
       router.beforeEach(async to => {
         if (!to.query.page) {
           navigationStarted.resolve()
@@ -73,6 +76,9 @@ it.each([
       navigation.resolve()
       await flushPromises()
       expect(session.site).toBe('注塑')
+      expect(router.currentRoute.value.query).toEqual(detailRoute)
+      expect(document.body.textContent).toContain('单位测试历史')
+      expect(requests.filter(({ url }) => url.endsWith('/repairs')).map(request => request.page)).toEqual([2])
       return
     }
     if (scenario === 'summaryRetry') {

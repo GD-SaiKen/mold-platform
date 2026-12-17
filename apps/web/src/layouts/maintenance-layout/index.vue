@@ -67,6 +67,7 @@ const route = useRoute()
 const router = useRouter()
 const signingOut = ref(false)
 let siteSelectionIntent = 0
+let pendingSiteNavigation: number | undefined
 
 const linkedSite = computed(() => route.name === 'maintenance-repairs' && typeof route.query.site === 'string'
   ? route.query.site : '')
@@ -91,8 +92,16 @@ async function chooseSite(site: string) {
   const intent = ++siteSelectionIntent
   if (route.name === 'maintenance-repairs' && (linkedSite.value || route.query.id || route.query.page) &&
       (linkedSite.value || session.site) !== site) {
-    const result = await router.replace({ query: { ...route.query, site: undefined, id: undefined, page: undefined } })
-    if (result || intent !== siteSelectionIntent) return
+    pendingSiteNavigation = intent
+    try {
+      const result = await router.replace({ query: { ...route.query, site: undefined, id: undefined, page: undefined } })
+      if (result || intent !== siteSelectionIntent) return
+    } finally {
+      if (pendingSiteNavigation === intent) pendingSiteNavigation = undefined
+    }
+  } else if (pendingSiteNavigation !== undefined) {
+    // 点回当前厂区时，用当前位置取消仍在等待的旧导航，保留页码和详情。
+    void router.replace(route.fullPath)
   }
   if (session.site !== site) void session.selectSite(site)
 }
