@@ -7,18 +7,11 @@
 import { ApiPropertyOptional } from '@nestjs/swagger'
 import { IsInt, IsOptional, IsString, Min } from 'class-validator'
 
-export class MaintenanceLedgerQueryDto {
-  @ApiPropertyOptional({ default: 60, maximum: 300 })
-  @IsInt()
-  @Min(1)
-  limit = 60
-
-  @ApiPropertyOptional({ default: 0 })
-  @IsInt()
-  @Min(0)
-  offset = 0
-
+export class MaintenanceSiteDto {
   @ApiPropertyOptional() @IsOptional() @IsString() site?: string
+}
+
+export class MaintenanceOrderFiltersDto extends MaintenanceSiteDto {
   @ApiPropertyOptional() @IsOptional() @IsString() scope?: string
   @ApiPropertyOptional() @IsOptional() @IsString() status?: string
   @ApiPropertyOptional() @IsOptional() @IsString() type?: string
@@ -33,4 +26,16 @@ export class MaintenanceLedgerQueryDto {
   @ApiPropertyOptional() @IsOptional() @IsString() pri?: string
   @ApiPropertyOptional() @IsOptional() @IsString() missing?: string
   @ApiPropertyOptional() @IsOptional() @IsString() judge?: string
+}
+
+export class MaintenanceLedgerQueryDto extends MaintenanceOrderFiltersDto {
+  @ApiPropertyOptional({ default: 60, maximum: 300 })
+  @IsInt()
+  @Min(1)
+  limit = 60
+
+  @ApiPropertyOptional({ default: 0 })
+  @IsInt()
+  @Min(0)
+  offset = 0
 }

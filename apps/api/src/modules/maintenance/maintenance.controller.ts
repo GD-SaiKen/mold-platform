@@ -14,6 +14,13 @@ import { MaintenanceLedgerQueryDto } from '@/modules/maintenance/dto/maintenance
 
 import { MaintenanceService } from './maintenance.service'
 
+/** 3100 通配仅覆盖既有资源，其他路径由 Nest 按标准路由处理。 */
+const LEGACY_RESOURCES = [
+  'auth', 'login', 'logout', 'me', 'changepwd', 'bootstrap', 'stats', 'assess', 'native-report',
+  'summary', 'todo', 'repair-molds', 'week-plan', 'repairs', 'users', 'attendance',
+  'report.xlsx', 'assess.xlsx', 'assess.csv', 'export.csv',
+]
+
 @ApiTags('生产模具维护')
 @ApiBearerAuth()
 @SessionAccess('public')
@@ -52,9 +59,13 @@ export class MaintenanceController {
     return this.handle(req, res)
   }
 
-  @All('{*resource}')
+  @All(['', ...LEGACY_RESOURCES.map(resource => resource + '{/*resource}')])
   @ApiExcludeEndpoint()
-  async handle(@Req() req: Request, @Res() res: Response) {
+  compatibility(@Req() req: Request, @Res() res: Response) {
+    return this.handle(req, res)
+  }
+
+  private async handle(req: Request, res: Response) {
     if (!['GET', 'POST', 'PUT', 'DELETE'].includes(req.method)) {
       return res.status(405).set('Allow', 'GET, POST, PUT, DELETE').json({ error: '请求方法不受支持' })
     }

@@ -13,7 +13,7 @@ export type MaintenanceFilters = Partial<Record<
   'scope' | 'status' | 'type' | 'repairer' | 'moldNo' | 'q' | 'from' | 'to' | 'dept' | 'mine' | 'accept' | 'pri' | 'missing' | 'judge',
   string
 >>
-type MaintenancePageQuery = MaintenanceFilters & { limit: number; offset: number }
+export type MaintenancePageQuery = MaintenanceFilters & { limit: number; offset: number }
 export type MaintenanceQueryScope = { site: string; today: string; reporter: string }
 export type MaintenanceTodoScope = MaintenanceQueryScope & {
   dept: string
@@ -185,10 +185,21 @@ export class MaintenanceQueryRepository {
     return { total: Number(total), repairs: repairs.map(({ payload }) => payload) }
   }
 
-  async exportLedger(tx: Prisma.TransactionClient, scope: MaintenanceQueryScope, filters: MaintenanceFilters) {
+  async exportLedger(tx: Prisma.TransactionClient, scope: MaintenanceQueryScope, filters: MaintenanceFilters,
+    order: 'opened' | 'ledger' = 'opened') {
+    const sort = order === 'ledger' ? SORT : Prisma.sql`opened DESC, ${SORT}`
     const rows = await tx.$queryRaw<{ payload: MaintenanceRow }[]>`
-      SELECT payload - 'log' AS payload FROM ${ledgerFilter(scope, filters)} ORDER BY opened DESC, ${SORT}`
+      SELECT payload - 'log' AS payload FROM ${ledgerFilter(scope, filters)} ORDER BY ${sort}`
     return rows.map(({ payload }) => payload)
+  }
+
+  /** 同名记录沿用原表的来源顺序，只读取本次展示需要的承接部门。 */
+  repairDepartments(tx: Prisma.TransactionClient, names: string[]) {
+    if (!names.length) return Promise.resolve([])
+    return tx.$queryRaw<{ name: string; dept: string | null }[]>`
+      SELECT DISTINCT ON (payload->>'name') payload->>'name' AS name, payload->>'dept' AS dept
+      FROM maintenance_accounts WHERE payload->>'name' IN (${Prisma.join(names)})
+      ORDER BY payload->>'name', position`
   }
 
   async detail(tx: Prisma.TransactionClient, site: string, id: string) {

@@ -11,18 +11,27 @@ function json(status, value) {
   return { status, headers: { 'Content-Type': 'application/json; charset=utf-8' }, body: JSON.stringify(value) };
 }
 
-// The compatibility rules run over one request's data. Nest owns HTTP and the
-// repository owns persistence. This file preserves the 3100 platform's formulas.
-module.exports = async function handleMaintenance(req, db, credentials, revokeSessions, queries, identity) {
-  let changed = false;
-  const businessDay = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
-  const saveDb = () => { changed = true; };
-  let download;
-  const response = {
-    writeHead(status, headers) { download = { status, headers }; },
-    end(body) { return { ...download, body }; }
-  };
+function csvCell(value) {
+  const text = value === null || value === undefined ? '' : String(value);
+  return /[",\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+}
 
+function ledgerCsvLines(list, includeId = false) {
+  const headers = ['单号', '模具编号', '品号', '品名', '报修部门', '异常分类', '优先级', '问题描述', '开单日期',
+    '报修人', '维修人', '承接部门', '企划要求完成', '首次回复', '承诺完成', '到车间', '试模', '确认', '结论',
+    '状态', '催办次数', '验收结论', '逾期天数'];
+  if (includeId) headers.unshift('工单ID');
+  return [headers.join(','), ...list.map((v) => {
+    const row = [v.no, v.moldNo, v.partNo, v.partName, v.dept, v.abnormalType, v.priority, v.defect, v.openDate,
+      v.reporter, v.repairer, v.repairDept, v.reqDate, v.firstReplyDate, v.replyDate, v.arriveDate, v.trialDate, v.confirmDate,
+      v.result, v.status, v.urgeCount, v.acceptResult, v.sla.overdueClose || v.sla.overdueReply ? ((v.sla.ageDays ?? 0) + '') : ''];
+    if (includeId) row.unshift(v.id);
+    return row.map(csvCell).join(',');
+  })];
+}
+
+/* 原版与新版共用请求内的业务规则。新版独立鉴权和查询，只调用展示与权限规则。 */
+function createMaintenanceRules(db, businessDay) {
   const REPAIR_STATUS = ['待接单', '已接单', '维修中', '待试模', '待确认', '待判定', '已结案', '待返修'];
   const REPAIR_ABNORMAL = ['生产异常', '末件报修', '模具改善', '投诉异常', '设变', '投诉报修'];
   const REPAIR_SITE = '赛肯';
@@ -689,7 +698,7 @@ module.exports = async function handleMaintenance(req, db, credentials, revokeSe
   }
   /* 我的待办：按当前用户在流程中的位置归集，点开就能直接办。
      site：只归集当前平台的单（双平台改造 2026-11-25） */
-  async function loadTodo(user, site, countsOnly) {
+  async function loadTodo(user, site, countsOnly, queries) {
     if (!queries) return todoOf(user, site);
     const caps = capabilities(user, site), role = writeRoleOf(user, site);
     const { counts, groups } = await queries.todo({
@@ -743,7 +752,7 @@ module.exports = async function handleMaintenance(req, db, credentials, revokeSe
     };
   }
 
-  async function dispatch(res) {
+  async function dispatch(req, credentials, revokeSessions, queries, identity, res, saveDb) {
     const u = new URL(req.url, 'http://x');
     const p = u.pathname;
     try {
@@ -975,7 +984,7 @@ module.exports = async function handleMaintenance(req, db, credentials, revokeSe
           metrics: repairMetrics(all, fbm),
           byRepairer, byMonth, topMolds, overdueTop, urgentList, byDept, byReportDept,
           unassigned: unassigned.length,
-          todoCounts: (await loadTodo(user, site, true)).counts
+          todoCounts: (await loadTodo(user, site, true, queries)).counts
         });
       }
 
@@ -1069,7 +1078,7 @@ module.exports = async function handleMaintenance(req, db, credentials, revokeSe
       /* 我的待办 */
       if (p === '/api/todo') {
         const site = activeSites(user, u.searchParams.get('site') || '');
-        return json(200, await loadTodo(user, site, u.searchParams.get('countsOnly') === '1'));
+        return json(200, await loadTodo(user, site, u.searchParams.get('countsOnly') === '1', queries));
       }
 
       /* 按模具归集 */
@@ -1896,10 +1905,6 @@ module.exports = async function handleMaintenance(req, db, credentials, revokeSe
         const qs = u.searchParams;
         const kind = qs.get('kind') || 'ledger';
         const lines = [];
-        const csvCell = (v) => {
-          const s = v === null || v === undefined ? '' : String(v);
-          return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
-        };
         if (kind === 'summary') {
           const g = ['day', 'week', 'month', 'year'].indexOf(qs.get('gran')) > -1 ? qs.get('gran') : 'month';
           const site = activeSites(user, qs.get('site') || '');
@@ -1922,18 +1927,11 @@ module.exports = async function handleMaintenance(req, db, credentials, revokeSe
           lines.push(['合计', t.orders, t.judged, t.open, t.overdueReply, t.overdueClose,
             t.promise.rate ?? '', t.plan.rate ?? '', t.firstPass.rate ?? '', t.reply.rate ?? '', t.reply.medianDays ?? ''].map(csvCell).join(','));
         } else {
-          lines.push(['单号', '模具编号', '品号', '品名', '报修部门', '异常分类', '优先级', '问题描述', '开单日期',
-            '报修人', '维修人', '承接部门', '企划要求完成', '首次回复', '承诺完成', '到车间', '试模', '确认', '结论',
-            '状态', '催办次数', '验收结论', '逾期天数'].join(','));
           /* 导出跟随当前台账筛选（与列表同一口径），否则会出现「筛了但导出还是全部」 */
           const list = queries
             ? (await queries.exportLedger(qs, activeSites(user, qs.get('site')), user.name, today())).map((r) => repairView(user, r))
             : filteredRepairs(qs, user).slice().sort((a, b) => (b.openDate || '').localeCompare(a.openDate || ''));
-          list.forEach((v) => {
-            lines.push([v.no, v.moldNo, v.partNo, v.partName, v.dept, v.abnormalType, v.priority, v.defect, v.openDate,
-              v.reporter, v.repairer, v.repairDept, v.reqDate, v.firstReplyDate, v.replyDate, v.arriveDate, v.trialDate, v.confirmDate,
-              v.result, v.status, v.urgeCount, v.acceptResult, v.sla.overdueClose || v.sla.overdueReply ? ((v.sla.ageDays ?? 0) + '') : ''].map(csvCell).join(','));
-          });
+          for (const line of ledgerCsvLines(list)) lines.push(line);
         }
         const body = '\ufeff' + lines.join('\r\n');
         const fname = encodeURIComponent('修模' + (kind === 'summary' ? '期间汇总' : '台账') + '-' + today() + '.csv');
@@ -1952,6 +1950,22 @@ module.exports = async function handleMaintenance(req, db, credentials, revokeSe
     }
   }
 
-  const result = await dispatch(response);
+  return { dispatch, capabilities, repairView };
+}
+
+module.exports = async function handleMaintenance(req, db, credentials, revokeSessions, queries, identity) {
+  let changed = false;
+  const businessDay = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+  const saveDb = () => { changed = true; };
+  let download;
+  const response = {
+    writeHead(status, headers) { download = { status, headers }; },
+    end(body) { return { ...download, body }; }
+  };
+  const rules = createMaintenanceRules(db, businessDay);
+  const result = await rules.dispatch(req, credentials, revokeSessions, queries, identity, response, saveDb);
   return { ...result, changed: changed && result.status < 400 };
 };
+
+module.exports.createMaintenanceRules = createMaintenanceRules;
+module.exports.ledgerCsvLines = ledgerCsvLines;
