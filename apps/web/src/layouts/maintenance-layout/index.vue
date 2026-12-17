@@ -1,0 +1,180 @@
+<template>
+  <div class="maintenance-layout">
+    <header class="maintenance-layout__header">
+      <strong>生产模具维护平台</strong>
+      <div class="maintenance-layout__account">
+        <span>{{ session.user?.name }}</span>
+        <ElButton :loading="signingOut" @click="signOut">退出登录</ElButton>
+      </div>
+    </header>
+
+    <nav v-if="session.site" aria-label="维护平台" class="maintenance-layout__nav">
+      <RouterLink v-for="item in maintenanceMenu" :key="item.name" :to="{ name: item.name }">
+        {{ item.label }}
+      </RouterLink>
+    </nav>
+
+    <main class="maintenance-layout__view">
+      <div class="maintenance-layout__context">
+        <h1>{{ route.meta.title }}</h1>
+        <p v-if="session.accessChecking" role="status">正在核对厂区权限…</p>
+        <div v-else-if="session.accessError" role="alert">
+          <p>{{ session.accessError }}</p>
+          <ElButton @click="session.refreshAccess()">重试</ElButton>
+        </div>
+        <template v-else>
+          <div class="maintenance-layout__sites" role="group" aria-label="选择厂区">
+            <span>厂区</span>
+            <ElButton v-for="site in session.availableSites" :key="site"
+                      :type="session.site === site ? 'primary' : 'default'"
+                      :aria-pressed="session.site === site" @click="session.selectSite(site)">
+              {{ site }}
+            </ElButton>
+          </div>
+          <p v-if="session.summaryLoading" role="status">正在加载厂区汇总…</p>
+          <div v-else-if="session.summaryError" role="alert">
+            <p>{{ session.summaryError }}</p>
+            <ElButton @click="retrySummary">重试</ElButton>
+          </div>
+          <section v-else-if="session.summary" aria-label="当前厂区汇总" class="maintenance-layout__summary">
+            <h2>{{ session.summary.site }}</h2>
+            <span>工单 {{ session.summary.totals.orders }} 张</span>
+            <span>缺模号 {{ session.summary.missingMoldCount }} 张</span>
+          </section>
+        </template>
+      </div>
+      <div v-if="session.site" class="maintenance-layout__content">
+        <RouterView :key="session.site" />
+      </div>
+    </main>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+
+import { intendedMaintenanceRoute } from '@/router/maintenance'
+import { useMaintenanceSession } from '@/stores/maintenance-session'
+
+import { maintenanceMenu } from './menu'
+
+const session = useMaintenanceSession()
+const route = useRoute()
+const router = useRouter()
+const signingOut = ref(false)
+
+onMounted(session.restoreSite)
+
+watch(() => session.user, user => {
+  const next = intendedMaintenanceRoute(route.fullPath, router)
+  if (!user && !signingOut.value) void router.replace({ name: 'maintenance-login', query: { next } })
+  if (user?.mustChangePassword) void router.replace({ name: 'maintenance-password', query: { next } })
+})
+
+function retrySummary() {
+  if (session.site) void session.selectSite(session.site)
+}
+
+async function signOut() {
+  signingOut.value = true
+  try {
+    await session.signOut()
+    await router.replace({ name: 'maintenance-login' })
+  } catch {
+    // 全局请求提示保留服务端结果，用户可再次退出。
+  } finally {
+    signingOut.value = false
+  }
+}
+</script>
+
+<style lang="scss" scoped>
+.maintenance-layout {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+
+  &__header,
+  &__account,
+  &__nav,
+  &__sites,
+  &__summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+  }
+
+  &__header,
+  &__nav {
+    flex: none;
+    padding: 12px clamp(16px, 3vw, 32px);
+    border-bottom: 1px solid var(--edge);
+    background: white;
+  }
+
+  &__header {
+    justify-content: space-between;
+  }
+
+  &__account {
+    font-size: 14px;
+  }
+
+  &__nav a {
+    padding: 8px 12px;
+    border-radius: 4px;
+
+    &.router-link-exact-active {
+      background: #edf2fd;
+      font-weight: 600;
+    }
+  }
+
+  &__view {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  &__context {
+    flex: none;
+    padding: 16px clamp(16px, 3vw, 32px);
+
+    h1 {
+      margin: 0 0 12px;
+      font-size: clamp(20px, 3vw, 26px);
+    }
+  }
+
+  &__sites {
+    .el-button {
+      min-height: 40px;
+      margin-left: 0;
+    }
+  }
+
+  &__summary {
+    margin-top: 12px;
+    padding: 10px 14px;
+    border: 1px solid var(--edge);
+    border-radius: 6px;
+    background: white;
+
+    h2 {
+      margin: 0;
+      font-size: 16px;
+    }
+  }
+
+  &__content {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+}
+</style>

@@ -37,17 +37,21 @@ it('seeds synthetic users in the browser test database', async () => {
       })
       await prisma.maintenanceSession.deleteMany({ where: { userId: account.id } })
     }
-    for (const project of ['desktop', 'mobile']) {
+    const projects = ['desktop', 'mobile']
+    for (const { username, sites, mustChangePassword } of projects.flatMap(project => [
+      { username: 'e2e-unified-' + project, sites: ['注塑'], mustChangePassword: false },
+      { username: 'e2e-maintenance-dual-' + project, sites: ['注塑', '压铸'], mustChangePassword: false },
+      { username: 'e2e-maintenance-first-' + project, sites: ['注塑'], mustChangePassword: true },
+    ])) {
       await prisma.$transaction(async (tx) => {
-        const username = 'e2e-unified-' + project
         const accountId = 'maintenance-' + username
         const { id: userId } = await tx.user.upsert({ where: { username },
-          create: { username, displayName: '测试统一账号', passwordHash },
-          update: { passwordHash, mustChangePassword: false },
+          create: { username, displayName: '测试统一账号', passwordHash, mustChangePassword },
+          update: { passwordHash, mustChangePassword },
         })
-        const payload = { id: accountId, username, name: '测试维护人员', site: '注塑', sites: ['注塑'] }
+        const payload = { id: accountId, username, name: '测试维护人员', site: '注塑', sites }
         await tx.maintenanceAccount.upsert({ where: { id: accountId }, create: { id: accountId, payload }, update: { payload } })
-        const batch = { id: accountId, digest: 'synthetic-' + project, approverId: 'browser-fixture', result: {} }
+        const batch = { id: accountId, digest: 'synthetic-' + username, approverId: 'browser-fixture', result: {} }
         await tx.maintenanceIdentityBatch.upsert({ where: { id: batch.id }, create: batch, update: {} })
         await tx.maintenanceIdentity.upsert({ where: { maintenanceAccountId: accountId },
           create: { maintenanceAccountId: accountId, userId, batchId: batch.id, status: 'BOUND' }, update: {},

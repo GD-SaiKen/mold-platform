@@ -1,11 +1,18 @@
 /**
  * @file 生产模具维护会话
- * @description 只管理维护平台 Cookie 和当前用户
+ * @description 管理维护平台 Cookie、当前身份和厂区上下文
  * @author Codex
  * @date 2026-12-16
  */
+import type { MaintenanceLedgerSummary } from '@/api/maintenance'
+
 import { defineStore } from 'pinia'
+import { computed, ref, shallowRef, watch } from 'vue'
+
+import { useMaintenanceApi } from '@/api/maintenance'
 import { createMaintenanceAuthApi } from '@/api/maintenance-auth'
+import { RequestError } from '@/utils/request'
+
 import { createPlatformSession } from './platform-session'
 
 export const useMaintenanceSession = defineStore('maintenance-session', () => {
@@ -14,5 +21,134 @@ export const useMaintenanceSession = defineStore('maintenance-session', () => {
     expireIfCurrent: (generation): void => { session.expireIfCurrent(generation) },
   })
   const session = createPlatformSession(api)
-  return session
+  const site = ref<string | null>(null)
+  const summary = shallowRef<MaintenanceLedgerSummary | null>(null)
+  const summaryLoading = ref(false)
+  const summaryError = ref('')
+  const accessChecking = ref(false)
+  const accessError = ref('')
+  const accessBlocked = ref(false)
+  const availableSites = computed(() => accessBlocked.value || session.user.value?.mustChangePassword
+    ? [] : session.user.value?.sites ?? [])
+
+  let requestGeneration = 0
+  let sessionGeneration = session.generation()
+
+  /** 为传输层合并会话代次和厂区请求序号。 */
+  function siteGeneration() {
+    const current = session.generation()
+    if (current !== sessionGeneration) {
+      sessionGeneration = current
+      requestGeneration += 1
+    }
+    return requestGeneration
+  }
+
+  function resetSite() {
+    requestGeneration += 1
+    site.value = null
+    summary.value = null
+    summaryLoading.value = false
+    summaryError.value = ''
+  }
+
+  /** 记住当前标签页中此账号的选择；恢复前须重新核对准入。 */
+  function rememberSite(value?: string) {
+    const user = session.user.value
+    if (!user) return null
+    const key = 'maintenance-site:' + user.id
+    try {
+      if (value === '') sessionStorage.removeItem(key)
+      else if (value) sessionStorage.setItem(key, value)
+      return sessionStorage.getItem(key)
+    } catch {
+      return null
+    }
+  }
+
+  watch(session.user, (user, previous) => {
+    if (user?.id === previous?.id && !user?.mustChangePassword) return
+    resetSite()
+    accessBlocked.value = false
+    accessChecking.value = false
+    accessError.value = ''
+  }, { flush: 'sync' })
+
+  /** 切换厂区并加载汇总，迟到结果只能在对应请求里结束。 */
+  async function selectSite(next: string): Promise<void> {
+    if (!availableSites.value.includes(next)) return
+    resetSite()
+    site.value = next
+    rememberSite(next)
+    summaryLoading.value = true
+    const generation = siteGeneration()
+    try {
+      const result = await useMaintenanceApi().getLedgerSummary(next)
+      if (siteGeneration() === generation) summary.value = result
+    } catch (error) {
+      if (siteGeneration() !== generation) return
+      summaryError.value = error instanceof RequestError ? error.message : '暂时无法加载厂区汇总'
+    } finally {
+      if (siteGeneration() === generation) summaryLoading.value = false
+    }
+  }
+
+  function restoreSite() {
+    if (site.value || accessBlocked.value) return
+    const remembered = rememberSite()
+    if (remembered && availableSites.value.includes(remembered)) void selectSite(remembered)
+    else if (availableSites.value.length === 1) void selectSite(availableSites.value[0])
+  }
+
+  /** 先撤下当前厂区内容，再请求实时身份；连接中断后允许继续校验。 */
+  async function refreshAccess() {
+    if (accessChecking.value) return
+    rememberSite('')
+    resetSite()
+    accessBlocked.value = true
+    accessChecking.value = true
+    accessError.value = ''
+    const generation = session.generation()
+    try {
+      await session.restore(true)
+      if (session.generation() === generation) accessBlocked.value = false
+    } catch (error) {
+      if (session.generation() !== generation) return
+      if (error instanceof RequestError && error.status === 403) session.clear()
+      else accessError.value = error instanceof RequestError ? error.message : '暂时无法核对厂区权限'
+    } finally {
+      if (session.generation() === generation) accessChecking.value = false
+    }
+  }
+
+  async function signIn(username: string, password: string) {
+    const user = await session.signIn(username, password)
+    resetSite()
+    accessBlocked.value = false
+    accessChecking.value = false
+    accessError.value = ''
+    return user
+  }
+
+  async function signOut() {
+    try {
+      await session.signOut()
+    } catch (error) {
+      if (summaryLoading.value && site.value) void selectSite(site.value)
+      if (accessChecking.value) {
+        accessChecking.value = false
+        accessError.value = '厂区权限核对尚未完成，请重试'
+      }
+      throw error
+    }
+  }
+
+  function expireSiteIfCurrent(generation: number) {
+    if (siteGeneration() !== generation) return
+    rememberSite('')
+    session.expireIfCurrent(session.generation())
+  }
+
+  return { ...session, signIn, signOut, site, availableSites, summary, summaryLoading, summaryError,
+    accessChecking, accessError, selectSite, restoreSite, refreshAccess, siteGeneration, expireSiteIfCurrent }
 })

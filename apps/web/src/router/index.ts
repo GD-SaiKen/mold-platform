@@ -1,18 +1,21 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useSession } from '@/stores/session'
 import { intendedRoute, routeAccess } from './access'
+import { maintenanceRouteAccess, maintenanceRoutes } from './maintenance'
 
 declare module 'vue-router' {
   interface RouteMeta {
     title?: string
     public?: boolean
     admin?: boolean
+    maintenance?: boolean
   }
 }
 
 const router = createRouter({
   history: createWebHistory(),
   routes: [
+    ...maintenanceRoutes,
     { path: '/login', name: 'login', component: () => import('@/views/login/index.vue'), meta: { public: true, title: '登录' } },
     {
       path: '/change-password', name: 'change-password',
@@ -47,6 +50,7 @@ const router = createRouter({
 })
 
 router.beforeEach(async (target) => {
+  if (target.meta.maintenance) return maintenanceRouteAccess(target, router)
   const session = useSession()
   if (target.name === 'login') return true
   try {
@@ -57,7 +61,8 @@ router.beforeEach(async (target) => {
   return routeAccess(target, session.user)
 })
 router.afterEach((target) => {
-  document.title = [target.meta.title, '模具进度与维修平台'].filter(Boolean).join(' · ')
+  const platform = target.meta.maintenance ? '生产模具维护平台' : '模具进度与维修平台'
+  document.title = [target.meta.title, platform].filter(Boolean).join(' · ')
 })
 
 export default router

@@ -38,10 +38,10 @@ export function createPlatformSession<T>(api: SessionApi<T>) {
     return true
   }
 
-  function restore(): Promise<void> {
-    if (mutation) return mutation.catch(() => undefined).then(restore)
-    if (loaded) return Promise.resolve()
+  function restore(force = false): Promise<void> {
+    if (mutation) return mutation.catch(() => undefined).then(() => restore(force))
     if (pending) return pending
+    if (loaded && !force) return Promise.resolve()
     const generation = epoch
     const current = api.me().then(value => {
       if (generation !== epoch) return
