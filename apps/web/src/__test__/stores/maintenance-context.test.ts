@@ -136,22 +136,33 @@ it('ignores a previous account’s 401 after signing in to the same site', async
   expect(store.summary?.site).toBe('注塑')
 })
 
-it('keeps the latest summary when two requests target the same site', async () => {
+it.each([200, 401, 403])('keeps the latest summary when a superseded request returns %i', async status => {
   const late = deferred<void>()
   let orderRequests = 0
+  let profileRequests = 0
   const store = connect(async (endpoint, site) => {
-    if (endpoint.endsWith('/me')) return { code: 200, data: profile }
+    if (endpoint.endsWith('/me')) {
+      profileRequests += 1
+      return { code: 200, data: profile }
+    }
     const orders = ++orderRequests
-    if (orders === 1) await late.promise
+    if (orders === 1) {
+      await late.promise
+      if (status !== 200) return { code: status }
+    }
     const result = summary(site ?? '')
     return { ...result, data: { ...result.data, totals: { orders } } }
   })
   await store.restore()
   const first = store.selectSite('注塑')
-  await store.selectSite('注塑')
+  const generation = store.siteGeneration()
+  await store.retrySummary()
   late.resolve()
   await first
   expect(store.summary?.totals.orders).toBe(2)
+  expect(store.siteGeneration()).toBe(generation)
+  expect(store.user).toEqual(profile)
+  expect(profileRequests).toBe(1)
 })
 
 it('recovers the pending site summary when logout disconnects', async () => {

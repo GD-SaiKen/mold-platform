@@ -19,26 +19,28 @@ export interface MaintenanceLedgerSummary {
   missingMoldCount: number
 }
 
-export function useMaintenanceApi() {
+export function useMaintenanceApi(isCurrent = () => true) {
   const session = useMaintenanceSession()
+  // 汇总重试只让旧汇总失效，不影响共用厂区上下文的其他请求。
+  const generationForRequest = () => isCurrent() ? session.siteGeneration() : -1
   const { request, download } = createRequestClient({}, {
-    generation: session.siteGeneration,
+    generation: generationForRequest,
     expireIfCurrent: session.expireSiteIfCurrent,
   })
 
   /** 同一厂区的 JSON 与文件读取使用相同的会话检查。 */
   async function readForSite<T>(site: string, config: RequestConfig, read: (input: RequestConfig) => Promise<T>): Promise<T> {
-    const generation = session.siteGeneration()
+    const generation = generationForRequest()
     if (site !== session.site) throw new RequestError('', undefined, true)
     try {
       const data = await read({
         ...config, params: { ...config.params, site },
         requestOptions: { ...config.requestOptions, showError: false },
       })
-      if (generation !== session.siteGeneration()) throw new RequestError('', undefined, true)
+      if (generation !== generationForRequest()) throw new RequestError('', undefined, true)
       return data
     } catch (error) {
-      if (error instanceof RequestError && error.status === 403 && generation === session.siteGeneration()) {
+      if (error instanceof RequestError && error.status === 403 && generation === generationForRequest()) {
         await session.refreshAccess()
         throw new RequestError('', 403, true)
       }

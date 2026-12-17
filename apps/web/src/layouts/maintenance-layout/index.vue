@@ -34,7 +34,7 @@
           <p v-if="session.summaryLoading" role="status">正在加载厂区汇总…</p>
           <div v-else-if="session.summaryError" role="alert">
             <p>{{ session.summaryError }}</p>
-            <ElButton @click="retrySummary">重试</ElButton>
+            <ElButton @click="session.retrySummary()">重试</ElButton>
           </div>
           <section v-else-if="session.summary" aria-label="当前厂区汇总" class="maintenance-layout__summary">
             <h2>{{ session.summary.site }}</h2>
@@ -66,6 +66,7 @@ const session = useMaintenanceSession()
 const route = useRoute()
 const router = useRouter()
 const signingOut = ref(false)
+let siteSelectionIntent = 0
 
 const linkedSite = computed(() => route.name === 'maintenance-repairs' && typeof route.query.site === 'string'
   ? route.query.site : '')
@@ -86,15 +87,12 @@ watch(() => session.user, user => {
   if (user?.mustChangePassword) void router.replace({ name: 'maintenance-password', query: { next } })
 })
 
-function retrySummary() {
-  if (session.site) void session.selectSite(session.site)
-}
-
 async function chooseSite(site: string) {
+  const intent = ++siteSelectionIntent
   if (route.name === 'maintenance-repairs' && (linkedSite.value || route.query.id || route.query.page) &&
       (linkedSite.value || session.site) !== site) {
     const result = await router.replace({ query: { ...route.query, site: undefined, id: undefined, page: undefined } })
-    if (result) return
+    if (result || intent !== siteSelectionIntent) return
   }
   if (session.site !== site) void session.selectSite(site)
 }

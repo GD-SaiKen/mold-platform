@@ -32,6 +32,7 @@ export const useMaintenanceSession = defineStore('maintenance-session', () => {
     ? [] : session.user.value?.sites ?? [])
 
   let requestGeneration = 0
+  let summarySequence = 0
   let sessionGeneration = session.generation()
   let validationGeneration: number | undefined
 
@@ -78,19 +79,30 @@ export const useMaintenanceSession = defineStore('maintenance-session', () => {
   /** 切换厂区并加载汇总，迟到结果只能在对应请求里结束。 */
   async function selectSite(next: string): Promise<void> {
     if (!availableSites.value.includes(next)) return
-    resetSite()
-    site.value = next
-    rememberSite(next)
+    if (site.value !== next) {
+      resetSite()
+      site.value = next
+      rememberSite(next)
+    }
+    return retrySummary()
+  }
+
+  async function retrySummary(): Promise<void> {
+    const currentSite = site.value
+    if (!currentSite) return
     summaryLoading.value = true
+    summaryError.value = ''
+    const sequence = ++summarySequence
     const generation = siteGeneration()
+    const isCurrent = () => sequence === summarySequence && siteGeneration() === generation
     try {
-      const result = await useMaintenanceApi().getLedgerSummary(next)
-      if (siteGeneration() === generation) summary.value = result
+      const result = await useMaintenanceApi(isCurrent).getLedgerSummary(currentSite)
+      if (isCurrent()) summary.value = result
     } catch (error) {
-      if (siteGeneration() !== generation) return
+      if (!isCurrent()) return
       summaryError.value = error instanceof RequestError ? error.message : '暂时无法加载厂区汇总'
     } finally {
-      if (siteGeneration() === generation) summaryLoading.value = false
+      if (isCurrent()) summaryLoading.value = false
     }
   }
 
@@ -141,7 +153,7 @@ export const useMaintenanceSession = defineStore('maintenance-session', () => {
       await session.signOut()
     } catch (error) {
       if (error instanceof RequestError && error.status === 403) throw error
-      if (summaryLoading.value && site.value) void selectSite(site.value)
+      if (summaryLoading.value && site.value) void retrySummary()
       if (accessChecking.value) {
         accessChecking.value = false
         accessError.value = '厂区权限核对尚未完成，请重试'
@@ -157,5 +169,5 @@ export const useMaintenanceSession = defineStore('maintenance-session', () => {
   }
 
   return { ...session, signIn, signOut, site, availableSites, summary, summaryLoading, summaryError,
-    accessChecking, accessError, selectSite, restoreSite, refreshAccess, siteGeneration, expireSiteIfCurrent }
+    accessChecking, accessError, selectSite, retrySummary, restoreSite, refreshAccess, siteGeneration, expireSiteIfCurrent }
 })
