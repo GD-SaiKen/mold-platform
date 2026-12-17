@@ -145,3 +145,31 @@ test('首次修改密码后重新登录，跨平台 next 回到维护首页', as
   await expect(page).toHaveURL(/\/maintenance\/?$/)
   await expect.poll(() => visibleSummarySites(page)).toEqual(['注塑'])
 })
+
+test('退出收到撤权 403 时立即隐藏厂区并重新核对身份', async ({ page, baseURL }, info) => {
+  const username = 'e2e-maintenance-dual-' + info.project.name
+  const headers = { Origin: new URL(baseURL!).origin }
+  expect((await page.request.post('/api/maintenance/auth/login', {
+    headers, data: { username, password: fixturePassword },
+  })).status()).toBe(200)
+  await page.goto('/maintenance')
+  await chooseSite(page, '注塑')
+  await expect.poll(() => visibleSummarySites(page)).toEqual(['注塑'])
+
+  const profile = pauseResponse()
+  const forbidden = { status: 403, json: { code: 403, message: '没有维护平台准入' } }
+  await page.route('**/api/maintenance/auth/logout', route => route.fulfill(forbidden))
+  await page.route(profilePath, async route => {
+    await profile.wait
+    await route.fulfill(forbidden)
+  })
+  try {
+    await page.getByRole('button', { name: '退出登录' }).click()
+    await expect(page.getByRole('link', { name: '工单台账' })).toHaveCount(0)
+    await expect(page.getByRole('region', { name: '当前厂区汇总' })).toHaveCount(0)
+    profile.release()
+    await expect(page).toHaveURL(/\/maintenance\/login$/)
+  } finally {
+    profile.release()
+  }
+})

@@ -80,11 +80,11 @@ async function signOut() {
   signingOut.value = true
   try {
     await session.signOut()
-    await router.replace({ name: 'maintenance-login' })
   } catch {
     // 全局请求提示保留服务端结果，用户可再次退出。
   } finally {
     signingOut.value = false
+    if (!session.user) await router.replace({ name: 'maintenance-login' })
   }
 }
 </script>

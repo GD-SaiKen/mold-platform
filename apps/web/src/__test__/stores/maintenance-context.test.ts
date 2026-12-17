@@ -172,3 +172,103 @@ it('recovers the pending site summary when logout disconnects', async () => {
   await vi.waitFor(() => expect(store.summary?.site).toBe('注塑'))
   expect(store.summaryLoading).toBe(false)
 })
+
+it.each(['logout', 'change-password'])('masks old site data when %s returns 403 before identity verification', async action => {
+  const validation = deferred<void>()
+  const started = deferred<void>()
+  let meRequests = 0
+  const store = connect(async (endpoint, site) => {
+    if (endpoint.endsWith('/me')) {
+      if (++meRequests === 1) return { code: 200, data: profile }
+      started.resolve()
+      await validation.promise
+      return { code: 403, message: '没有维护平台准入' }
+    }
+    if (endpoint.endsWith('/' + action)) return { code: 403, message: '没有维护平台准入' }
+    return summary(site ?? '')
+  })
+  await store.restore()
+  await store.selectSite('注塑')
+  expect(store.summary?.site).toBe('注塑')
+  const operation = (action === 'logout' ? store.signOut() : store.changePassword('old-password', 'new-password'))
+    .catch((error: unknown) => error)
+  try {
+    await Promise.race([started.promise, operation])
+    expect(store.site).toBeNull()
+    expect(store.summary).toBeNull()
+    expect(store.availableSites).toEqual([])
+  } finally {
+    validation.resolve()
+  }
+  expect(await operation).toMatchObject({ status: 403 })
+  expect(store.user).toBeNull()
+})
+
+it('keeps an old logout response from revalidating the replacement session', async () => {
+  const releaseLogout = deferred<void>()
+  const logoutStarted = deferred<void>()
+  const nextUser = { ...profile, id: 'replacement-person', username: 'replacement-user' }
+  let meRequests = 0
+  const store = connect(async (endpoint, site) => {
+    if (endpoint.endsWith('/me')) {
+      if (++meRequests === 1) return { code: 200, data: profile }
+      return { code: 403, message: '没有维护平台准入' }
+    }
+    if (endpoint.endsWith('/logout')) {
+      logoutStarted.resolve()
+      await releaseLogout.promise
+      return { code: 403, message: '没有维护平台准入' }
+    }
+    if (endpoint.endsWith('/login')) return { code: 200, data: nextUser }
+    return summary(site ?? '')
+  })
+  await store.restore()
+  const exit = store.signOut().catch((error: unknown) => error)
+  await logoutStarted.promise
+  const replacement = store.signIn(nextUser.username, 'test-password')
+  releaseLogout.resolve()
+  expect(await exit).toMatchObject({ status: 403 })
+  await replacement
+  await store.selectSite('压铸')
+  expect(store.user).toEqual(nextUser)
+  expect(store.summary?.site).toBe('压铸')
+})
+
+it('revalidates inside the denied logout when a site check was already waiting for logout', async () => {
+  const releaseLogout = deferred<void>()
+  const logoutStarted = deferred<void>()
+  const nextUser = { ...profile, id: 'replacement-person', username: 'replacement-user' }
+  const identityRequests: string[] = []
+  let serverUser = profile
+  const store = connect(async (endpoint, site) => {
+    if (endpoint.endsWith('/me')) {
+      identityRequests.push(serverUser.id)
+      if (identityRequests.length === 1) return { code: 200, data: serverUser }
+      return { code: 403, message: '没有维护平台准入' }
+    }
+    if (endpoint.endsWith('/logout')) {
+      logoutStarted.resolve()
+      await releaseLogout.promise
+      return { code: 403, message: '没有维护平台准入' }
+    }
+    if (endpoint.endsWith('/login')) {
+      serverUser = nextUser
+      return { code: 200, data: nextUser }
+    }
+    return { code: 403, message: '厂区授权已变更' }
+  })
+  await store.restore()
+  const exit = store.signOut().catch((error: unknown) => error)
+  await logoutStarted.promise
+  const siteCheck = store.selectSite('压铸')
+  try {
+    await vi.waitFor(() => expect(store.accessChecking).toBe(true))
+    const replacement = store.signIn(nextUser.username, 'test-password')
+    releaseLogout.resolve()
+    await Promise.all([exit, siteCheck, replacement])
+    expect(identityRequests).toEqual([profile.id, profile.id])
+    expect(store.user).toEqual(nextUser)
+  } finally {
+    releaseLogout.resolve()
+  }
+})

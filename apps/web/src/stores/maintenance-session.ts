@@ -20,7 +20,7 @@ export const useMaintenanceSession = defineStore('maintenance-session', () => {
     generation: (): number => session.generation(),
     expireIfCurrent: (generation): void => { session.expireIfCurrent(generation) },
   })
-  const session = createPlatformSession(api)
+  const session = createPlatformSession(api, reload => validateAccess(reload, true))
   const site = ref<string | null>(null)
   const summary = shallowRef<MaintenanceLedgerSummary | null>(null)
   const summaryLoading = ref(false)
@@ -33,6 +33,7 @@ export const useMaintenanceSession = defineStore('maintenance-session', () => {
 
   let requestGeneration = 0
   let sessionGeneration = session.generation()
+  let validationGeneration: number | undefined
 
   /** 为传输层合并会话代次和厂区请求序号。 */
   function siteGeneration() {
@@ -101,16 +102,17 @@ export const useMaintenanceSession = defineStore('maintenance-session', () => {
   }
 
   /** 先撤下当前厂区内容，再请求实时身份；连接中断后允许继续校验。 */
-  async function refreshAccess() {
-    if (accessChecking.value) return
+  async function validateAccess(reload: () => Promise<void>, replacePending = false) {
+    const generation = session.generation()
+    if (!replacePending && accessChecking.value && validationGeneration === generation) return
+    validationGeneration = generation
     rememberSite('')
     resetSite()
     accessBlocked.value = true
     accessChecking.value = true
     accessError.value = ''
-    const generation = session.generation()
     try {
-      await session.restore(true)
+      await reload()
       if (session.generation() === generation) accessBlocked.value = false
     } catch (error) {
       if (session.generation() !== generation) return
@@ -119,6 +121,10 @@ export const useMaintenanceSession = defineStore('maintenance-session', () => {
     } finally {
       if (session.generation() === generation) accessChecking.value = false
     }
+  }
+
+  function refreshAccess() {
+    return validateAccess(() => session.restore(true))
   }
 
   async function signIn(username: string, password: string) {
@@ -134,6 +140,7 @@ export const useMaintenanceSession = defineStore('maintenance-session', () => {
     try {
       await session.signOut()
     } catch (error) {
+      if (error instanceof RequestError && error.status === 403) throw error
       if (summaryLoading.value && site.value) void selectSite(site.value)
       if (accessChecking.value) {
         accessChecking.value = false

@@ -14,7 +14,7 @@ type SessionApi<T> = {
   changePassword(oldPassword: string, newPassword: string): Promise<unknown>
 }
 
-export function createPlatformSession<T>(api: SessionApi<T>) {
+export function createPlatformSession<T>(api: SessionApi<T>, onAuthForbidden?: (reload: () => Promise<void>) => Promise<void>) {
   const user = shallowRef<T | null>(null)
   let epoch = 0
   let loaded = false
@@ -39,9 +39,18 @@ export function createPlatformSession<T>(api: SessionApi<T>) {
   }
 
   function restore(force = false): Promise<void> {
-    if (mutation) return mutation.catch(() => undefined).then(() => restore(force))
+    if (mutation) {
+      const generation = epoch
+      return mutation.catch(() => undefined).then(() => {
+        if (!force || generation === epoch) return restore(force)
+      })
+    }
     if (pending) return pending
     if (loaded && !force) return Promise.resolve()
+    return readIdentity()
+  }
+
+  function readIdentity(): Promise<void> {
     const generation = epoch
     const current = api.me().then(value => {
       if (generation !== epoch) return
@@ -77,6 +86,7 @@ export function createPlatformSession<T>(api: SessionApi<T>) {
   function signOut() {
     return transition(async () => {
       try { await api.logout() } catch (error) {
+        await revalidateForbidden(error)
         if (!(error instanceof RequestError) || error.status !== 401) throw error
       }
       clear()
@@ -86,11 +96,19 @@ export function createPlatformSession<T>(api: SessionApi<T>) {
   function changePassword(oldPassword: string, newPassword: string) {
     return transition(async () => {
       try { await api.changePassword(oldPassword, newPassword) } catch (error) {
+        await revalidateForbidden(error)
         if (error instanceof RequestError && error.status === 401) clear()
         throw error
       }
       clear()
     })
+  }
+
+  function revalidateForbidden(error: unknown) {
+    if (error instanceof RequestError && error.status === 403 && !error.stale) {
+      // 保持 Cookie 操作串行，避免用下一次登录签发的 Cookie 重验旧身份。
+      return onAuthForbidden?.(readIdentity)
+    }
   }
 
   return { user, restore, signIn, signOut, changePassword, clear, generation: () => epoch, expireIfCurrent }

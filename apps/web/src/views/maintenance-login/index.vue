@@ -4,7 +4,12 @@
       <h1>{{ changingPassword ? '修改密码' : '生产模具维护平台' }}</h1>
       <template v-if="changingPassword">
         <p v-if="session.user?.mustChangePassword">请先设置新密码，再重新登录。</p>
-        <ElForm label-position="top" @submit.prevent="changePassword">
+        <p v-if="session.accessChecking" role="status">正在核对厂区权限…</p>
+        <div v-else-if="session.accessError" role="alert">
+          <p>{{ session.accessError }}</p>
+          <ElButton @click="retryAccess">重试</ElButton>
+        </div>
+        <ElForm v-show="!session.accessChecking && !session.accessError" label-position="top" @submit.prevent="changePassword">
           <ElFormItem label="当前密码" for="maintenance-old-password">
             <ElInput id="maintenance-old-password" v-model="oldPassword" type="password"
                      autocomplete="current-password" required />
@@ -102,11 +107,16 @@ async function signOut() {
   busy.value = true
   try {
     await session.signOut()
-    await router.replace({ name: 'maintenance-login' })
   } catch {
     // 请求层已反馈错误。
   } finally {
     busy.value = false
+    if (!session.user) await router.replace({ name: 'maintenance-login' })
   }
+}
+
+async function retryAccess() {
+  await session.refreshAccess()
+  if (!session.user) await router.replace({ name: 'maintenance-login', query: { next: intendedRoute() } })
 }
 </script>
