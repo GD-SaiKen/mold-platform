@@ -21,21 +21,17 @@ export interface MaintenanceLedgerSummary {
 
 export function useMaintenanceApi() {
   const session = useMaintenanceSession()
-  const { request } = createRequestClient({}, {
+  const { request, download } = createRequestClient({}, {
     generation: session.siteGeneration,
     expireIfCurrent: session.expireSiteIfCurrent,
   })
 
-  /**
-   * 发出绑定到当前厂区的业务请求，撤权后重新核对维护身份。
-   * @param site - 发起请求时所选厂区
-   * @param config - 使用标准请求信封的业务接口配置
-   */
-  async function requestForSite<T>(site: string, config: RequestConfig): Promise<T> {
+  /** 同一厂区的 JSON 与文件读取使用相同的会话检查。 */
+  async function readForSite<T>(site: string, config: RequestConfig, read: (input: RequestConfig) => Promise<T>): Promise<T> {
     const generation = session.siteGeneration()
     if (site !== session.site) throw new RequestError('', undefined, true)
     try {
-      const data = await request<T>({
+      const data = await read({
         ...config, params: { ...config.params, site },
         requestOptions: { ...config.requestOptions, showError: false },
       })
@@ -50,9 +46,17 @@ export function useMaintenanceApi() {
     }
   }
 
+  function requestForSite<T>(site: string, config: RequestConfig): Promise<T> {
+    return readForSite(site, config, request<T>)
+  }
+
+  function downloadForSite(site: string, config: RequestConfig): Promise<Blob> {
+    return readForSite(site, config, download)
+  }
+
   function getLedgerSummary(site: string): Promise<MaintenanceLedgerSummary> {
     return requestForSite(site, { url: MAINTENANCE_URL + '/ledger-summary' })
   }
 
-  return { requestForSite, getLedgerSummary }
+  return { requestForSite, downloadForSite, getLedgerSummary }
 }

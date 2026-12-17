@@ -1,7 +1,7 @@
 <template>
   <section class="crud">
     <ElForm class="crud__filters" inline @submit.prevent="apply">
-      <ElFormItem v-for="field in filters" :key="field.key">
+      <ElFormItem v-for="field in filters" :key="field.key" :label="field.type === 'month' || field.type === 'date' ? field.label : undefined">
         <ElSelect v-if="field.type === 'select'" v-model="values[field.key]" :aria-label="field.label" :placeholder="field.label" clearable>
           <ElOption v-for="option in field.options" :key="option.value" v-bind="option" />
         </ElSelect>
@@ -14,50 +14,63 @@
       </div>
     </ElForm>
     <div v-loading="loading" class="crud__results">
-      <template v-if="failed">
-        <ElAlert title="查询失败" type="error" :closable="false" />
+      <template v-if="error">
+        <ElAlert :title="error" type="error" :closable="false" />
         <ElButton type="primary" plain @click="refresh">重试</ElButton>
       </template>
-      <CrudTable v-else :rows="rows" :columns="columns">
+      <CrudTable v-else :rows="rows" :columns="columns" :mobile-columns="mobileColumns">
         <template v-if="$slots.actions" #actions="{ row }"><slot name="actions" :row="row" /></template>
         <template v-for="column in customColumns" :key="column.prop" #[slotName(column.prop)]="{ row }">
           <slot :name="slotName(column.prop)" :row="row" />
         </template>
       </CrudTable>
     </div>
-    <ElPagination class="crud__pagination" :current-page="query.page" :page-size="query.pageSize"
+    <ElPagination v-if="!query || (!error && total && activeQuery.page <= Math.ceil(total / activeQuery.pageSize))"
+      class="crud__pagination" :current-page="activeQuery.page" :page-size="activeQuery.pageSize"
       :total="total" layout="prev, pager, next, total" :pager-count="5"
       @update:current-page="changePage" />
   </section>
 </template>
 
 <script setup lang="ts" generic="Row extends { id: string }">
-import { computed, reactive, ref, shallowRef, useSlots, watch } from 'vue'
-import type { Page } from '@/utils/request'
+import { computed, onScopeDispose, reactive, ref, shallowRef, useSlots, watch } from 'vue'
+import { RequestError, type Page } from '@/utils/request'
 import CrudTable from './crud-table.vue'
-import { createListQuery, nextListQuery, type ListQuery } from './list-query'
+import { createListQuery, nextListQuery, type CrudQuery } from './list-query'
 import type { CrudColumn, CrudFilter } from './types'
 
 const props = defineProps<{
   columns: CrudColumn[]
+  mobileColumns?: CrudColumn[]
   filters: CrudFilter[]
   initial?: Record<string, string>
   context?: Record<string, string | boolean | undefined>
-  load: (query: ListQuery & Record<string, string | number | boolean | undefined>) => Promise<Page<Row>>
+  query?: CrudQuery
+  load: (query: CrudQuery) => Promise<Page<Row>>
 }>()
+const emit = defineEmits<{ 'query-change': [query: CrudQuery] }>()
 const slots = useSlots()
 const slotName = (field: string) => 'col-' + field
 const customColumns = computed(() => props.columns.filter((column) => slots[slotName(column.prop)]))
 const values = reactive<Record<string, string>>({ ...props.initial })
-const query = ref(createListQuery<Record<string, string | number | boolean | undefined>>({ ...values, ...props.context }))
+const localQuery = ref<CrudQuery>(createListQuery({ ...values, ...props.context }))
+const activeQuery = computed(() => props.query ?? localQuery.value)
 const rows = shallowRef<Row[]>([])
 const total = ref(0)
 const loading = ref(false)
-const failed = ref(false)
+const error = ref('')
 let version = 0
+let correctionPage: number | undefined
+let displayedQuery: CrudQuery | undefined
+
+function setQuery(query: CrudQuery) {
+  if (!props.query) localQuery.value = query
+  emit('query-change', query)
+}
 
 function apply() {
-  query.value = createListQuery({ ...values, ...props.context })
+  correctionPage = undefined
+  setQuery(createListQuery({ ...values, ...props.context }))
 }
 
 function reset() {
@@ -66,29 +79,52 @@ function reset() {
 }
 
 function changePage(page: number) {
-  if (page !== query.value.page) query.value = nextListQuery(query.value, { page })
+  if (page === activeQuery.value.page) return
+  correctionPage = undefined
+  setQuery(nextListQuery(activeQuery.value, { page }))
 }
 
 async function refresh() {
+  const query = activeQuery.value
+  const corrected = correctionPage === query.page
+  correctionPage = undefined
   const current = ++version
   loading.value = true
-  failed.value = false
+  error.value = ''
+  if (props.query && query !== displayedQuery) rows.value = []
   try {
-    const result = await props.load(query.value)
+    const result = await props.load(query)
     if (current === version) {
+      const last = Math.max(1, Math.ceil(result.total / query.pageSize))
+      if (props.query && !result.list.length && query.page > last && !corrected) {
+        correctionPage = last
+        setQuery(nextListQuery(query, { page: last }))
+        return
+      }
+      displayedQuery = query
       rows.value = result.list
       total.value = result.total
-      const last = Math.max(1, Math.ceil(result.total / query.value.pageSize))
-      if (query.value.page > last) changePage(last)
+      if (!props.query && query.page > last) changePage(last)
     }
-  } catch {
-    if (current === version) failed.value = true
+  } catch (failure) {
+    if (current === version && !(failure instanceof RequestError && failure.stale)) {
+      error.value = props.query && failure instanceof RequestError ? failure.message || '查询失败' : '查询失败'
+    }
   } finally {
     if (current === version) loading.value = false
   }
 }
 watch(() => props.context, apply, { deep: true })
-watch(query, refresh, { immediate: true })
+watch(() => props.query, (current, previous) => {
+  if (!current) return
+  for (const field of props.filters) {
+    if (!previous || current[field.key] !== previous[field.key]) {
+      values[field.key] = String(current[field.key] ?? '')
+    }
+  }
+}, { immediate: true })
+watch(activeQuery, refresh, { immediate: true })
+onScopeDispose(() => { version++ })
 defineExpose({ refresh })
 </script>
 
@@ -139,6 +175,12 @@ defineExpose({ refresh })
   @media (max-width: 520px) {
     &__filters :deep(.el-form-item) {
       flex: 1 1 138px;
+    }
+
+    &__pagination :deep(button),
+    &__pagination :deep(.el-pager li) {
+      min-height: 40px;
+      min-width: 38px;
     }
   }
 }

@@ -49,7 +49,8 @@ it('seeds synthetic users in the browser test database', async () => {
           create: { username, displayName: '测试统一账号', passwordHash, mustChangePassword },
           update: { passwordHash, mustChangePassword },
         })
-        const payload = { id: accountId, username, name: '测试维护人员', site: '注塑', sites }
+        const payload = { id: accountId, username, name: '测试维护人员', site: '注塑', sites,
+          ...(username.includes('-dual-') ? { dept: '测试台账部门' } : {}) }
         await tx.maintenanceAccount.upsert({ where: { id: accountId }, create: { id: accountId, payload }, update: { payload } })
         const batch = { id: accountId, digest: 'synthetic-' + username, approverId: 'browser-fixture', result: {} }
         await tx.maintenanceIdentityBatch.upsert({ where: { id: batch.id }, create: batch, update: {} })
@@ -58,6 +59,15 @@ it('seeds synthetic users in the browser test database', async () => {
         })
         await tx.session.deleteMany({ where: { userId } })
       })
+    }
+    for (const index of Array.from({ length: 44 }, (_, i) => i)) {
+      const id = 'e2e-ledger-' + String(index).padStart(2, '0')
+      const payload = {
+        id, no: id, site: index === 43 ? '压铸' : '注塑', openDate: index === 0 ? '2026-10-01' : '2026-10-02',
+        priority: index === 0 ? '特急' : '普通', dept: '测试台账部门', reporter: '测试维护人员',
+        log: [{ action: '测试台账历史', by: '测试维护人员', at: '2026-10-02T01:00:00Z' }],
+      }
+      await prisma.maintenanceOrder.upsert({ where: { id }, create: { id, payload }, update: { payload } })
     }
   } finally {
     await prisma.$disconnect()

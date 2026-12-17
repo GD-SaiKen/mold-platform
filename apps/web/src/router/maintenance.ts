@@ -21,7 +21,7 @@ export const maintenanceRoutes: RouteRecordRaw[] = [
     path: HOME, name: 'maintenance-home', component: () => import('@/layouts/maintenance-layout/index.vue'),
     meta: { maintenance: true, title: '工作台' },
     children: [
-      { path: 'repairs', name: 'maintenance-repairs', component: { render: () => null },
+      { path: 'repairs', name: 'maintenance-repairs', component: () => import('@/views/maintenance-repairs/index.vue'),
         meta: { title: '工单台账' } },
       { path: ':pathMatch(.*)*', redirect: { name: 'maintenance-home' } },
     ],

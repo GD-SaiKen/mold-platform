@@ -1,4 +1,5 @@
 export type ListQuery = { page: number; pageSize: number }
+export type CrudQuery = ListQuery & Record<string, string | number | boolean | undefined>
 
 export function createListQuery<T extends object>(filters: T): T & ListQuery {
   return { ...filters, page: 1, pageSize: 20 }

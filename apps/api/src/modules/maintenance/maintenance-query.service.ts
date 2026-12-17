@@ -51,8 +51,10 @@ function filters(params: URLSearchParams): MaintenanceFilters {
   return Object.fromEntries(FILTER_FIELDS.map((field) => [field, params.get(field) ?? undefined]))
 }
 
-function scope({ site, today, personnel }: MaintenanceAccess) {
-  return { site, today, reporter: personnel.name }
+function scope({ site, today, personnel }: MaintenanceAccess, query: MaintenanceOrderFiltersDto) {
+  const department = personnel.dept ?? ''
+  const ownDepartment = query.mine === 'dept' ? department.trim() && department : undefined
+  return { site, today, reporter: personnel.name, ownDepartment }
 }
 
 function text(value: unknown) {
@@ -107,7 +109,7 @@ export class MaintenanceQueryService {
     const { page, pageSize } = query
     const { skip: offset, take: limit } = pageOffset(query)
     return this.readV2(digest, query.site, async (queries, access) => {
-      const { total, repairs } = await queries.orderPage(scope(access), { ...query, limit, offset })
+      const { total, repairs } = await queries.orderPage(scope(access, query), { ...query, limit, offset })
       return { list: await queries.orderViews(repairs, access), total, page, pageSize }
     })
   }
@@ -129,7 +131,7 @@ export class MaintenanceQueryService {
 
   exportOrders(digest: string, query: MaintenanceOrderFiltersDto) {
     return this.readV2(digest, query.site, async (queries, access) => {
-      const rows = await queries.orderExport(scope(access), query)
+      const rows = await queries.orderExport(scope(access, query), query)
       const list = await queries.orderViews(rows, access)
       return { body: '\ufeff' + ledgerCsvLines(list, true).join('\r\n'), today: access.today }
     })

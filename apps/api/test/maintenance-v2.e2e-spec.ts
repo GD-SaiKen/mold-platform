@@ -130,6 +130,30 @@ describe.skipIf(!url)('维护 V2 台账读取', () => {
     await client.get('/api/maintenance/v2/repairs').query({ pageSize: 101 }).expect(400)
   })
 
+  it('本部门筛选使用维护身份，和显式部门交集，缺少部门时返回空结果', async () => {
+    const { mine: _mine, dept: _dept, ...otherFilters } = filters
+    const mine = { ...otherFilters, mine: 'dept' }
+    const list = await client.get('/api/maintenance/v2/repairs').query(mine).expect(200)
+    expect(list.body.data.total).toBe(103)
+    const csv = await client.get('/api/maintenance/v2/ledger.csv').query(mine).expect(200)
+    expect(csv.text.split('\r\n')).toHaveLength(104)
+
+    const excluded = await client.get('/api/maintenance/v2/repairs').query({ ...mine, dept: '其它部门' }).expect(200)
+    expect(excluded.body.data.total).toBe(0)
+
+    await prisma.maintenanceAccount.update({ where: { id: accountId }, data: { payload: { ...personnel, dept: ' ' } } })
+    try {
+      const empty = await client.get('/api/maintenance/v2/repairs').query(mine).expect(200)
+      expect(empty.body.data.total).toBe(0)
+      const emptyCsv = await client.get('/api/maintenance/v2/ledger.csv').query(mine).expect(200)
+      expect(emptyCsv.text.split('\r\n')).toHaveLength(1)
+      const legacy = await client.get('/api/maintenance/repairs').query(mine).expect(200)
+      expect(legacy.body.total).toBe(103)
+    } finally {
+      await prisma.maintenanceAccount.update({ where: { id: accountId }, data: { payload: personnel } })
+    }
+  })
+
   it('只返回获准工单的公开字段与最新 30 条日志', async () => {
     const { body } = await client.get('/api/maintenance/v2/repairs/' + firstId).expect(200)
     expect(body.data).toMatchObject({

@@ -27,7 +27,7 @@
             <span>厂区</span>
             <ElButton v-for="site in session.availableSites" :key="site"
                       :type="session.site === site ? 'primary' : 'default'"
-                      :aria-pressed="session.site === site" @click="session.selectSite(site)">
+                      :aria-pressed="session.site === site" @click="chooseSite(site)">
               {{ site }}
             </ElButton>
           </div>
@@ -43,7 +43,10 @@
           </section>
         </template>
       </div>
-      <div v-if="session.site" class="maintenance-layout__content">
+      <p v-if="linkedSite && !session.availableSites.includes(linkedSite) && !session.accessChecking" role="alert">
+        无权访问链接中的厂区，请选择可用厂区。
+      </p>
+      <div v-if="session.site && (!linkedSite || linkedSite === session.site)" class="maintenance-layout__content">
         <RouterView :key="session.site" />
       </div>
     </main>
@@ -51,7 +54,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { intendedMaintenanceRoute } from '@/router/maintenance'
@@ -64,7 +67,18 @@ const route = useRoute()
 const router = useRouter()
 const signingOut = ref(false)
 
-onMounted(session.restoreSite)
+const linkedSite = computed(() => route.name === 'maintenance-repairs' && typeof route.query.site === 'string'
+  ? route.query.site : '')
+
+function restoreLinkedSite() {
+  if (!linkedSite.value) session.restoreSite()
+  else if (session.site !== linkedSite.value && session.availableSites.includes(linkedSite.value)) {
+    void session.selectSite(linkedSite.value)
+  }
+}
+
+onMounted(restoreLinkedSite)
+watch(linkedSite, restoreLinkedSite)
 
 watch(() => session.user, user => {
   const next = intendedMaintenanceRoute(route.fullPath, router)
@@ -74,6 +88,15 @@ watch(() => session.user, user => {
 
 function retrySummary() {
   if (session.site) void session.selectSite(session.site)
+}
+
+async function chooseSite(site: string) {
+  if (route.name === 'maintenance-repairs' && (linkedSite.value || route.query.id || route.query.page) &&
+      (linkedSite.value || session.site) !== site) {
+    const result = await router.replace({ query: { ...route.query, site: undefined, id: undefined, page: undefined } })
+    if (result) return
+  }
+  if (session.site !== site) void session.selectSite(site)
 }
 
 async function signOut() {

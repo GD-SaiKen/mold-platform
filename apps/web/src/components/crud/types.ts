@@ -8,7 +8,7 @@ export interface CrudColumn {
 export interface CrudFilter {
   key: string
   label: string
-  type?: 'text' | 'select' | 'date'
+  type?: 'text' | 'select' | 'date' | 'month'
   options?: { label: string; value: string }[]
 }
 

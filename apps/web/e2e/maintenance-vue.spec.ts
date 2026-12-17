@@ -1,8 +1,112 @@
 import { expect, test, type Page, type Route } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 import { fixturePassword } from './fixtures'
 
 const summaryPath = '**/api/maintenance/v2/ledger-summary?**'
 const profilePath = '**/api/maintenance/auth/me'
+
+test('pageWithoutSummary: 翻至末页、保留详情深链并导出全部筛选结果', async ({ page, baseURL }, info) => {
+  const username = 'e2e-maintenance-dual-' + info.project.name
+  const headers = { Origin: new URL(baseURL!).origin }
+  const data = { username, password: fixturePassword }
+  expect((await page.request.post('/api/maintenance/auth/login', { headers, data })).status()).toBe(200)
+  const legacyLogin = await page.request.post('/api/maintenance/login', { headers, data })
+  expect(legacyLogin.status()).toBe(200)
+  const { token } = await legacyLogin.json()
+  const legacyHeaders = { Authorization: 'Bearer ' + token }
+  const filters = { site: '注塑', q: 'e2e-ledger-', dept: '测试台账部门', from: '2026-10-01', to: '2026-10-31', missing: 'mold', status: '待接单' }
+  const legacy = await page.request.get('/api/maintenance/repairs', { params: { ...filters, limit: 60 }, headers: legacyHeaders })
+  const { repairs } = await legacy.json()
+  expect(repairs).toHaveLength(43)
+
+  let summaries = 0
+  await page.route(summaryPath, route => {
+    summaries++
+    return route.fulfill({ status: 503, json: { code: 503, message: '汇总暂不可用' } })
+  })
+  await page.goto('/maintenance/repairs?' + new URLSearchParams({
+    q: filters.q, mine: 'dept', month: '2026-10', missing: 'mold', status: '待接单',
+  }))
+  await chooseSite(page, '注塑')
+  await expect(page.getByRole('alert')).toContainText('汇总暂不可用')
+  const links = page.getByRole('link', { name: /^详情 e2e-ledger-/ })
+  await expect(links).toHaveCount(20)
+  const visibleRows = await links.allTextContents()
+  expect(visibleRows).toHaveLength(20)
+
+  const ids: string[] = []
+  for (const count of [20, 20, 3]) {
+    await expect(links).toHaveCount(count)
+    const hrefs = await links.evaluateAll(elements => elements.map(el => (el as HTMLAnchorElement).href))
+    ids.push(...hrefs.map(href => new URL(href).searchParams.get('id')!))
+    if (count === 20) {
+      const previousId = ids[ids.length - count]
+      await page.getByRole('button', { name: /next page|下一页/i }).click()
+      await expect(page.getByRole('link', { name: '详情 ' + previousId, exact: true })).toHaveCount(0)
+    }
+  }
+  expect(ids).toEqual(repairs.map(({ id }: { id: string }) => id))
+  expect(summaries).toBe(1)
+
+  const selected = ids.at(-1)!
+  await page.getByRole('link', { name: '详情 ' + selected, exact: true }).click()
+  const detail = page.getByRole('dialog', { name: '工单详情' })
+  await expect(detail).toContainText(selected)
+  const legacyDetail = await page.request.get('/api/maintenance/repairs/' + selected, { params: { site: '注塑' }, headers: legacyHeaders })
+  const legacyBody = await legacyDetail.json()
+  expect(legacyBody.log).toHaveLength(1)
+  await expect(detail).toContainText(legacyBody.log[0].action)
+  await expect(detail).toContainText('字段权限')
+  await page.reload()
+  await expect(detail).toContainText(selected)
+  await detail.getByRole('button', { name: '关闭', exact: true }).click()
+  await expect(links).toHaveCount(3)
+  await expect(page).toHaveURL(/page=3/)
+
+  const downloading = page.waitForEvent('download')
+  await page.getByRole('button', { name: '导出 CSV' }).click()
+  const csv = (await readFile((await (await downloading).path())!, 'utf8')).split('\r\n')
+  const [header, ...rows] = csv
+  expect(rows.map(line => line.split(',')[0])).toEqual(ids)
+  const legacyCsv = await page.request.get('/api/maintenance/export.csv', { params: filters, headers: legacyHeaders })
+  const [legacyHeader, ...legacyRows] = (await legacyCsv.text()).split('\r\n')
+  expect(header).toBe('\uFEFF工单ID,' + legacyHeader.slice(1))
+  expect(legacyRows).toEqual([...rows.slice(1), rows[0]].map(line => line.slice(line.indexOf(',') + 1)))
+
+  await chooseSite(page, '压铸')
+  await expect(links).toHaveCount(1)
+  await expect(links.first()).toHaveAccessibleName('详情 e2e-ledger-43')
+  await links.first().click()
+  const bookmark = page.url()
+  const freshTab = await page.context().newPage()
+  try {
+    await freshTab.goto(bookmark)
+    await expect(freshTab.getByRole('dialog', { name: '工单详情' })).toContainText('e2e-ledger-43')
+    await expect(freshTab.getByRole('button', { name: '压铸', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  } finally {
+    await freshTab.close()
+  }
+})
+
+test('禁止访问深链指定的厂区，选择授权厂区后才加载工单', async ({ page, baseURL }, info) => {
+  const username = 'e2e-unified-' + info.project.name
+  const headers = { Origin: new URL(baseURL!).origin }
+  expect((await page.request.post('/api/maintenance/auth/login', {
+    headers, data: { username, password: fixturePassword },
+  })).status()).toBe(200)
+  const requestSites: (string | null)[] = []
+  page.on('request', request => {
+    const url = new URL(request.url())
+    if (url.pathname.startsWith('/api/maintenance/v2/repairs')) requestSites.push(url.searchParams.get('site'))
+  })
+  await page.goto('/maintenance/repairs?' + new URLSearchParams({ site: '压铸', id: 'e2e-ledger-43', q: 'e2e-ledger-' }))
+  await expect(page.getByRole('alert')).toContainText('无权访问链接中的厂区')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(requestSites).toEqual([])
+  await chooseSite(page, '注塑')
+  await expect(page.getByRole('link', { name: '详情 e2e-ledger-00' })).toBeVisible()
+  expect(requestSites).toEqual(['注塑'])
+})
 
 function pauseResponse() {
   let release!: () => void

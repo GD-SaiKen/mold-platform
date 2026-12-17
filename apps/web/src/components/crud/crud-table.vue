@@ -3,7 +3,7 @@
     <ElEmpty v-if="!rows.length" description="暂无记录" :image-size="48" />
     <article v-for="row in rows" :key="row.id">
       <dl>
-        <div v-for="column in columns" :key="column.prop">
+        <div v-for="column in mobileColumns ?? columns" :key="column.prop">
           <dt>{{ column.label }}</dt>
           <dd>
             <slot :name="'col-' + column.prop" :row="row">{{ display(row, column) }}</slot>
@@ -32,7 +32,7 @@
 import type { CrudColumn } from './types'
 import { useMediaQuery } from '@/utils/use-media-query'
 
-defineProps<{ rows: Row[]; columns: CrudColumn[] }>()
+defineProps<{ rows: Row[]; columns: CrudColumn[]; mobileColumns?: CrudColumn[] }>()
 const narrow = useMediaQuery('(max-width: 640px)')
 
 function display(row: Row, column: CrudColumn) {

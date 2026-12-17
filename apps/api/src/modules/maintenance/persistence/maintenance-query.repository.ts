@@ -14,7 +14,7 @@ export type MaintenanceFilters = Partial<Record<
   string
 >>
 export type MaintenancePageQuery = MaintenanceFilters & { limit: number; offset: number }
-export type MaintenanceQueryScope = { site: string; today: string; reporter: string }
+export type MaintenanceQueryScope = { site: string; today: string; reporter: string; ownDepartment?: string }
 export type MaintenanceTodoScope = MaintenanceQueryScope & {
   dept: string
   canClaim: boolean
@@ -121,11 +121,15 @@ function judgeFilter(judge: string | undefined, today: string) {
 /** 计数、分页和导出复用同一命中条件，分页后只映射展示字段。 */
 function ledgerFilter(scope: MaintenanceQueryScope, filters: MaintenanceFilters) {
   const where: Prisma.Sql[] = []
+  const ownDepartment = scope.ownDepartment
   if (filters.status) where.push(Prisma.sql`status IN (${Prisma.join(filters.status.split(','))})`)
   if (filters.type) where.push(Prisma.sql`COALESCE(NULLIF(payload->>'abnormalType', ''), '待补') = ${filters.type}`)
   if (filters.repairer) where.push(Prisma.sql`COALESCE(NULLIF(repairer, ''), '未派单') = ${filters.repairer}`)
   if (filters.moldNo) where.push(Prisma.sql`COALESCE(NULLIF(mold_no, ''), no) = ${filters.moldNo}`)
   if (filters.dept) where.push(Prisma.sql`(dept = ${filters.dept} OR repair_dept = ${filters.dept})`)
+  if (ownDepartment !== undefined) {
+    where.push(ownDepartment ? Prisma.sql`(dept = ${ownDepartment} OR repair_dept = ${ownDepartment})` : Prisma.sql`FALSE`)
+  }
   if (filters.mine === '1') where.push(Prisma.sql`payload->>'reporter' = ${scope.reporter}`)
   if (filters.accept === '1') where.push(Prisma.sql`accepted = '' AND status IN ('已结案', '待返修')`)
   if (filters.from) where.push(Prisma.sql`opened <> '' AND opened >= ${filters.from}`)
@@ -147,7 +151,7 @@ function ledgerFilter(scope: MaintenanceQueryScope, filters: MaintenanceFilters)
   if (filters.scope === 'overdue') where.push(Prisma.sql`status <> '已结案' AND (
     (first_reply = '' AND promise = '' AND ${addDays(Prisma.sql`opened`, 2)} < ${scope.today}) OR
     (status <> '待返修' AND requested <> '' AND requested < ${scope.today}))`)
-  return Prisma.sql`${ledgerSource(scope, Boolean(filters.dept || keyword))}
+  return Prisma.sql`${ledgerSource(scope, Boolean(filters.dept || ownDepartment || keyword))}
     ${where.length ? Prisma.sql`WHERE ${Prisma.join(where, ' AND ')}` : Prisma.empty}`
 }
 

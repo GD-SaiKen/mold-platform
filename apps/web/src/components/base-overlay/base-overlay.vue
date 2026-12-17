@@ -9,8 +9,8 @@
     <slot />
     <template #footer>
       <slot name="footer-extra" />
-      <ElButton :disabled="loading" @click="beforeClose(() => emit('update:modelValue', false))">取消</ElButton>
-      <ElButton type="primary" :loading="loading" @click="emit('confirm')">{{ confirmText }}</ElButton>
+      <ElButton :disabled="loading" @click="beforeClose(() => emit('update:modelValue', false))">{{ readOnly ? '关闭' : '取消' }}</ElButton>
+      <ElButton v-if="!readOnly" type="primary" :loading="loading" @click="emit('confirm')">{{ confirmText }}</ElButton>
     </template>
   </component>
 </template>
@@ -25,6 +25,7 @@ const props = withDefaults(defineProps<{
   dirty?: boolean
   loading?: boolean
   confirmText?: string
+  readOnly?: boolean
 }>(), { mode: 'drawer', confirmText: '保存' })
 const emit = defineEmits<{ 'update:modelValue': [value: boolean]; confirm: [] }>()
 
