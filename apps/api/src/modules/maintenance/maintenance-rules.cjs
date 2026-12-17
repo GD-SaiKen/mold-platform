@@ -30,8 +30,10 @@ function ledgerCsvLines(list, includeId = false) {
   })];
 }
 
-/* 原版与新版共用请求内的业务规则。新版独立鉴权和查询，只调用展示与权限规则。 */
-function createMaintenanceRules(db, businessDay) {
+/* 原版与新版共用请求内的业务规则。新版独立鉴权和查询，只调用展示与权限规则。
+   policy（可选）：由调用方注入 TypeScript 域模块（domain/maintenance-status、domain/maintenance-policy），
+   避免 CJS 直接加载未构建源码；未注入时退回本文件内置的同口径实现，旧页与单测可独立运行。 */
+function createMaintenanceRules(db, businessDay, policy) {
   const REPAIR_STATUS = ['待接单', '已接单', '维修中', '待试模', '待确认', '待判定', '已结案', '待返修'];
   const REPAIR_ABNORMAL = ['生产异常', '末件报修', '模具改善', '投诉异常', '设变', '投诉报修'];
   const REPAIR_SITE = '赛肯';
@@ -217,6 +219,7 @@ function createMaintenanceRules(db, businessDay) {
   /* ---------------- 部门与岗位能力 ---------------- */
   const MANAGER_TITLES = ['经理', '副理', '主管', '副主管', '组长', '总工程师', '厂长', '课长'];
   function capabilities(u, site) {
+    if (policy && policy.capabilitiesOf) return policy.capabilitiesOf(u, site);
     const admin = !!u.admin;
     const wr = writeRoleOf(u, site);
     /* 名单制：接单 / 填承诺与到车间日期，只归模房写入角色（注塑：李浩钊 / 黎炎彬；压铸：同，按 wrYz） */
@@ -268,6 +271,7 @@ function createMaintenanceRules(db, businessDay) {
 
   /* ---------------- 核心：状态派生 / SLA / 权限 ---------------- */
   function repairStatus(r) {
+    if (policy && policy.statusOf) return policy.statusOf(r);
     if (r.result === 'OK') return '已结案';
     if (r.result === 'NG') return '待返修';
     if (r.confirmDate) return '待判定';
@@ -307,9 +311,14 @@ function createMaintenanceRules(db, businessDay) {
     if (['已结案', '待返修'].indexOf(st) < 0 && r.reqDate && r.reqDate < t) o.overdueClose = true;
     return o;
   }
-  /* 谁能写哪些字段：部门 + 岗位 + 是否该单的报修人/维修人/确认人 + 当前节点 */
+  /* 谁能写哪些字段：部门 + 岗位 + 是否该单的报修人/维修人/确认人 + 当前节点
+     注入 TypeScript 策略时，节点、字段与角色文案全部由 domain/maintenance-policy 计算。 */
   function repairPerm(user, r) {
     const site = repairSite(r);
+    if (policy && policy.policyFor) {
+      const access = { personnel: user, site, permissions: capabilities(user, site), today: businessDay };
+      return Object.assign({ dept: user.dept || '' }, policy.policyFor(access, r));
+    }
     const caps = capabilities(user, site);
     const st = repairStatus(r);
     const isReporter = !!r.reporter && r.reporter === user.name;
@@ -1953,7 +1962,7 @@ function createMaintenanceRules(db, businessDay) {
   return { dispatch, capabilities, repairView };
 }
 
-module.exports = async function handleMaintenance(req, db, credentials, revokeSessions, queries, identity) {
+module.exports = async function handleMaintenance(req, db, credentials, revokeSessions, queries, identity, policy) {
   let changed = false;
   const businessDay = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
   const saveDb = () => { changed = true; };
@@ -1962,7 +1971,7 @@ module.exports = async function handleMaintenance(req, db, credentials, revokeSe
     writeHead(status, headers) { download = { status, headers }; },
     end(body) { return { ...download, body }; }
   };
-  const rules = createMaintenanceRules(db, businessDay);
+  const rules = createMaintenanceRules(db, businessDay, policy);
   const result = await rules.dispatch(req, credentials, revokeSessions, queries, identity, response, saveDb);
   return { ...result, changed: changed && result.status < 400 };
 };

@@ -6,6 +6,8 @@ import type { MaintenanceSessionUserVo } from '@/modules/maintenance/vo/maintena
 import { MaintenanceAccessRevokedException, MaintenanceIdentityService } from './maintenance-identity.service'
 import { MaintenanceQueryService, type MaintenanceReadQueries } from './maintenance-query.service'
 import { MaintenanceRepository, type MaintenanceState } from './maintenance.repository'
+import { capabilitiesOf, policyFor, type MaintenancePolicyFunctions, writeRoleOf } from './domain/maintenance-policy'
+import { statusOf } from './domain/maintenance-status'
 
 interface MaintenanceRequest {
   method: string
@@ -28,7 +30,11 @@ const handleMaintenance: (
   revocations: Set<string>,
   queries?: MaintenanceReadQueries,
   identity?: MaintenanceSessionUserVo,
+  policy?: MaintenancePolicyFunctions,
 ) => Promise<MaintenanceResponse> = require('./maintenance-rules.cjs')
+
+/** TypeScript 域模块注入旧分派器：状态、能力与字段授权与新版详情共用同一实现。 */
+const maintenancePolicy: MaintenancePolicyFunctions = { statusOf, policyFor, capabilitiesOf, writeRoleOf }
 
 export const maintenanceCookie = 'maintenance_session'
 
@@ -112,7 +118,7 @@ export class MaintenanceService {
           const issued = await this.identities.signIn({ username, password }, 'legacy-bearer', tx)
           if (issued) {
             const me = await handleMaintenance({ ...internalRequest, method: 'GET', url: '/api/me' }, next,
-              this.credentials, revocations, undefined, issued.profile)
+              this.credentials, revocations, undefined, issued.profile, maintenancePolicy)
             if (me.status !== 200) throw new Error('维护身份映射失败')
             return legacyJson(200, { token: issued.token, user: JSON.parse(me.body.toString()).user })
           }
@@ -139,7 +145,7 @@ export class MaintenanceService {
         throw error
       }
       const result = await handleMaintenance(internalRequest, next, this.credentials, revocations,
-        queryRead ? this.queries.inSnapshot(tx) : undefined, identity)
+        queryRead ? this.queries.inSnapshot(tx) : undefined, identity, maintenancePolicy)
       if (writing && result.changed) await this.repository.save(tx, state, next, revocations)
       return result
     })
