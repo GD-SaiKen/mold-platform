@@ -8,6 +8,10 @@ import type { MaintenanceRow } from '@/modules/maintenance/maintenance-snapshot'
 
 import { Injectable } from '@nestjs/common'
 import { Prisma } from '@/generated/prisma/client'
+import { effectiveSiteSql, orderPayloadSql } from '@/modules/maintenance/domain/order-projection'
+
+const ORDER_SOURCE = Prisma.sql`(SELECT id, position, deleted_at, version, ${effectiveSiteSql} AS effective_site,
+  ${orderPayloadSql} AS payload FROM maintenance_orders) orders`
 
 export type MaintenanceFilters = Partial<Record<
   'scope' | 'status' | 'type' | 'repairer' | 'moldNo' | 'q' | 'from' | 'to' | 'dept' | 'mine' | 'accept' | 'pri' | 'missing' | 'judge',
@@ -43,7 +47,7 @@ const SORT = Prisma.sql`
   (status = '已结案'), CASE priority WHEN '特急' THEN 0 WHEN '普通' THEN 1 ELSE 2 END,
   CASE WHEN priority = '特急' THEN urgency END ASC NULLS LAST,
   CASE WHEN priority <> '特急' OR urgency IS NULL THEN opened END DESC, position`
-const SITE = Prisma.sql`COALESCE(NULLIF(payload->>'site', ''), '注塑')`
+const SITE = Prisma.sql`effective_site`
 
 /** JS trim 的空白集合，历史录入包含全角空格和换行。 */
 const BLANK_CHARS = ' \t\r\n\v\f\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff'
@@ -96,7 +100,7 @@ function ledgerSource(scope: MaintenanceQueryScope, includeDepartment: boolean) 
         COALESCE(payload->>'acceptResult', '') AS accepted,
         COALESCE(payload->>'result', '') AS result,
         COALESCE(NULLIF(payload->>'reqDate', ''), NULLIF(payload->>'urgentDate', '')) AS urgency
-      FROM maintenance_orders WHERE ${scoped(scope.site)}
+      FROM ${ORDER_SOURCE} WHERE ${scoped(scope.site)}
     ) core ${firstAccount}
   ) ledger`
 }
@@ -208,7 +212,7 @@ export class MaintenanceQueryRepository {
 
   async detail(tx: Prisma.TransactionClient, site: string, id: string) {
     const [row] = await tx.$queryRaw<{ payload: MaintenanceRow }[]>`
-      SELECT payload || jsonb_build_object('version', version) AS payload FROM maintenance_orders WHERE id = ${id} AND ${scoped(site)}`
+      SELECT payload || jsonb_build_object('version', version) AS payload FROM ${ORDER_SOURCE} WHERE id = ${id} AND ${scoped(site)}`
     return row?.payload
   }
 
@@ -217,7 +221,7 @@ export class MaintenanceQueryRepository {
     const rows = await tx.$queryRaw<{ payload: MaintenanceRow }[]>`
       SELECT (SELECT jsonb_object_agg(key, value) FROM jsonb_each(payload)
         WHERE key IN (${Prisma.join(STATS_FIELDS)})) AS payload
-      FROM maintenance_orders WHERE ${scoped(site)} ORDER BY position`
+      FROM ${ORDER_SOURCE} WHERE ${scoped(site)} ORDER BY position`
     return rows.map(({ payload }) => payload)
   }
 
@@ -252,10 +256,10 @@ export class MaintenanceQueryRepository {
     const [counts] = await tx.$queryRaw<{ orders: bigint; missing: bigint }[]>`
       SELECT count(*) FILTER (WHERE NULLIF(payload->>'openDate', '') IS NOT NULL) AS orders,
         count(*) FILTER (WHERE ${blank(Prisma.sql`COALESCE(payload->>'moldNo', '')`)}) AS missing
-      FROM maintenance_orders WHERE ${scoped(site)}`
+      FROM ${ORDER_SOURCE} WHERE ${scoped(site)}`
     const buckets = await tx.$queryRaw<{ key: string; orders: bigint }[]>`
       SELECT left(payload->>'openDate', 7) AS key, count(*) AS orders
-      FROM maintenance_orders WHERE ${scoped(site)} AND NULLIF(payload->>'openDate', '') IS NOT NULL
+      FROM ${ORDER_SOURCE} WHERE ${scoped(site)} AND NULLIF(payload->>'openDate', '') IS NOT NULL
       GROUP BY key ORDER BY key DESC LIMIT ${limit}`
     return {
       buckets: buckets.map(({ key, orders }) => ({ key, orders: Number(orders) })),

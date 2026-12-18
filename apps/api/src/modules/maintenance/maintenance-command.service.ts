@@ -6,6 +6,7 @@ import type { MaintenanceAccess } from './maintenance-access.service'
 import { maintenanceSites } from './maintenance-identity.service'
 import { maintenanceDateFields, maintenanceFields, policyFor } from './domain/maintenance-policy'
 import { statusOf } from './domain/maintenance-status'
+import { projectOrder } from './domain/order-projection'
 import type { MaintenanceRow } from './maintenance-snapshot'
 import { MaintenanceOrderRepository } from './persistence/maintenance-order.repository'
 
@@ -117,13 +118,8 @@ export class MaintenanceCommandService {
     const deltas = Object.keys(row).filter(key => key !== 'log' && JSON.stringify(row[key]) !== JSON.stringify(previous?.[key]))
       .map(field => ({ field, from: previous?.[field] ?? null, to: row[field] ?? null }))
     row.log = [...log, { at: new Date().toISOString(), by: access.personnel.name, actorId: access.personnel.id, action: kind, changes: deltas }]
-    const text = (key: string) => str(row[key]) || null
     const data = {
-      payload: row as Prisma.InputJsonObject, version: Number(row.version), site: access.site,
-      no: text('no'), moldNo: text('moldNo'), openDate: text('openDate'), reqDate: text('reqDate'),
-      firstReplyDate: text('firstReplyDate'), replyDate: text('replyDate'), arriveDate: text('arriveDate'),
-      trialDate: text('trialDate'), confirmDate: text('confirmDate'), acceptDate: text('acceptDate'), urgentDate: text('urgentDate'),
-      result: text('result'), reporterId: text('reporterId'), repairerId: text('repairerId'), confirmerId: text('confirmerId'),
+      payload: row as Prisma.InputJsonObject, version: Number(row.version), ...projectOrder(row), backfilledAt: new Date(),
       deletedAt: kind === 'delete' ? new Date() : null,
     }
     await this.orders.persist(tx, row.id, access.site, stored?.version ?? null, { id: row.id, ...data })

@@ -27,9 +27,9 @@ const fixture = {
   replyDate: '2026-10-05', firstReplyDate: '2026-10-04', dept: '生产', repairer: fixtureName,
 }
 const orders = [
-  ...Array.from({ length: 103 }, (_, i) => ({ id: prefix + i, payload: { id: prefix + i, ...fixture } })),
+  ...Array.from({ length: 103 }, (_, i) => ({ id: prefix + i, payload: { id: prefix + i, ...fixture, no: fixtureName + '-' + i } })),
   { id: prefix + 'other', payload: { id: prefix + 'other', ...fixture, site: '压铸' } },
-  { id: prefix + 'deleted', payload: { id: prefix + 'deleted', ...fixture }, deletedAt: new Date() },
+  { id: prefix + 'deleted', payload: { id: prefix + 'deleted', ...fixture, no: fixtureName + '-deleted' }, deletedAt: new Date() },
   { id: prefix + 'confirm-only', payload: {
     id: prefix + 'confirm-only', no: '历史确认缺试模', confirmDate: '2026-10-05',
   } },

@@ -9,6 +9,9 @@ import {
   type MaintenanceReplacementBackup,
 } from './maintenance-replacement'
 import type { MaintenanceRow, MaintenanceSnapshot } from './maintenance-snapshot'
+import { effectiveNoSql, effectiveSiteSql, projectOrder, projectedRow, projectionAnomalies, projectionFields } from './domain/order-projection'
+
+export type BackfillReport = { cursor: bigint; differences: number; conflicts: string[]; anomalies: ReturnType<typeof projectionAnomalies>; incomplete: string[] }
 
 type Session = { userId: string; createdAt: number }
 
@@ -30,6 +33,50 @@ const sessionMaxAge = 8 * 60 * 60 * 1000
 export class MaintenanceRepository {
   constructor(private readonly prisma: PrismaService) {}
 
+  async duplicateOrderNumbers() {
+    return this.prisma.$queryRaw<{ site: string; no: string; rows: unknown }[]>`SELECT effective_site AS site,
+      effective_no AS no, jsonb_agg(jsonb_build_object('id', id, 'version', version, 'payload', payload, 'deletedAt', deleted_at)) AS rows
+      FROM (SELECT id, version, payload, deleted_at, ${effectiveSiteSql} AS effective_site, ${effectiveNoSql} AS effective_no
+        FROM maintenance_orders) source
+      WHERE effective_no IS NOT NULL GROUP BY effective_site, effective_no HAVING count(*) > 1`
+  }
+
+  async backfillPage(after: bigint, limit: number): Promise<BackfillReport> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new Error('回填批次须为1至200')
+    const rows = await this.prisma.maintenanceOrder.findMany({ where: { position: { gt: after } }, orderBy: { position: 'asc' }, take: limit })
+    const accounts = await this.prisma.maintenanceAccount.findMany({ select: { id: true, payload: true } })
+    const report: BackfillReport = { cursor: after, differences: 0, conflicts: [], anomalies: [], incomplete: [] }
+    for (const initial of rows) {
+      let stored = initial
+      let completed = false
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const payload = stored.payload as MaintenanceRow
+        const anomalies = projectionAnomalies(payload, accounts)
+        if (anomalies.length) {
+          if (!stored.backfilledAt) { report.anomalies.push(...anomalies); break }
+          const revoked = await this.prisma.maintenanceOrder.updateMany({ where: { id: stored.id, version: stored.version }, data: { backfilledAt: null } })
+          if (revoked.count === 1) { report.differences++; report.anomalies.push(...anomalies); break }
+          if (!report.conflicts.includes(stored.id)) report.conflicts.push(stored.id)
+          const latest = await this.prisma.maintenanceOrder.findUnique({ where: { id: stored.id } })
+          if (!latest) break
+          stored = latest
+          continue
+        }
+        const projection = projectOrder(payload)
+        if (stored.backfilledAt && projectionFields.every(field => stored[field] === projection[field])) { completed = true; break }
+        const changed = await this.prisma.maintenanceOrder.updateMany({ where: { id: stored.id, version: stored.version }, data: { ...projection, backfilledAt: new Date() } })
+        if (changed.count === 1) { report.differences++; completed = true; break }
+        if (!report.conflicts.includes(stored.id)) report.conflicts.push(stored.id)
+        const latest = await this.prisma.maintenanceOrder.findUnique({ where: { id: stored.id } })
+        if (!latest) break
+        stored = latest
+      }
+      if (!completed) report.incomplete.push(initial.id)
+      report.cursor = initial.position
+    }
+    return report
+  }
+
   async read(tx: Prisma.TransactionClient, digest: string, includeRepairs: boolean, includeAttendance: boolean,
     includeCredentials: boolean): Promise<MaintenanceState> {
     const [accounts, orders, attendance, session, identities] = await Promise.all([
@@ -46,7 +93,7 @@ export class MaintenanceRepository {
     ])
     return {
       users: accounts.map(({ payload }) => payload as MaintenanceRow),
-      repairs: orders.map(({ payload, version }) => ({ ...payload as MaintenanceRow, version })),
+      repairs: orders.map(projectedRow),
       attendance: Object.fromEntries(attendance.map(({ month, payload }) => [month, payload])) as MaintenanceState['attendance'],
       sessions: session ? { [session.digest]: { userId: session.userId, createdAt: session.createdAt.getTime() } } : {},
       retired: identities.map(row => row.maintenanceAccountId),
@@ -133,12 +180,13 @@ async import(
   }
 }
 
-async function writeSnapshot(tx: Prisma.TransactionClient, digest: string, data: MaintenanceSnapshot) {
+export async function writeSnapshot(tx: Prisma.TransactionClient, digest: string, data: MaintenanceSnapshot) {
   await tx.maintenanceAccount.createMany({
     data: data.users.map((payload, position) => ({ id: payload.id, payload, position: BigInt(position + 1) })),
   })
   await tx.maintenanceOrder.createMany({
-    data: data.repairs.map((payload, position) => ({ id: payload.id, payload, position: BigInt(position + 1) })),
+    data: data.repairs.map((payload, position) => ({ id: payload.id, payload, position: BigInt(position + 1),
+      ...projectOrder(payload), backfilledAt: projectionAnomalies(payload, data.users.map(user => ({ id: user.id, payload: user }))).length ? null : new Date() })),
   })
   await tx.$queryRaw`SELECT setval(pg_get_serial_sequence('maintenance_accounts', 'position'),
     GREATEST(${data.users.length}::bigint, 1), ${data.users.length > 0})::text`
