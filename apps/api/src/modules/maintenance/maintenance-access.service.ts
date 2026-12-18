@@ -29,12 +29,17 @@ export class MaintenanceAccessService {
     if (actor.mustChangePassword) throw new ForbiddenException('请先修改密码')
     const account = await tx.maintenanceAccount.findUnique({ where: { id: profile.id }, select: { payload: true } })
     if (!account) throw new UnauthorizedException('维护平台账号或会话无效')
-    const payload = account.payload as Record<string, unknown>
+    return this.forPersonnel(profile.id, account.payload as Record<string, unknown>, site)
+  }
+
+  /** 仅接收已由会话桥接验证过的人员，不能从请求姓名推断身份。 */
+  forPersonnel(id: string, payload: Record<string, unknown>, site: string): MaintenanceAccess {
+    if (payload.disabled || payload.mustChangePwd) throw new ForbiddenException('账号停用或需要修改密码')
     const sites = maintenanceSites(payload)
     const effectiveSite = site || sites[0]
     if (!sites.includes(effectiveSite)) throw new ForbiddenException('无权访问所选厂区')
     const personnel: MaintenancePersonnel = {
-      id: profile.id,
+      id,
       name: typeof payload.name === 'string' ? payload.name : '',
       dept: typeof payload.dept === 'string' ? payload.dept : '',
       wr: typeof payload.wr === 'string' ? payload.wr : undefined,

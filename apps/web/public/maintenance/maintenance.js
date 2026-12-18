@@ -86,10 +86,24 @@ function staleResponse() {
   error.stale = true;
   return error;
 }
+var repairVersions = Object.create(null);
+function rememberRepairVersions(value) {
+  if (!value || typeof value !== 'object') return;
+  if (value.id && Number.isInteger(value.version)) repairVersions[value.id] = value.version;
+  Object.keys(value).forEach(function (key) {
+    if (value[key] && typeof value[key] === 'object') rememberRepairVersions(value[key]);
+  });
+}
 function api(path, opt) {
   opt = opt || {};
   var method = opt.method || 'GET';
   var writing = method !== 'GET';
+  // 记录实际读取的版本，绝不在提交前偷偷读取最新版本覆盖并发保护。
+  var orderPath = path.match(/^\/api\/repairs\/([\w-]+)(?:\/(?:claim|urge|accept))?$/);
+  if (writing && orderPath) {
+    opt.body = Object.assign({}, opt.body || {});
+    if (opt.body.version === undefined && repairVersions[orderPath[1]] !== undefined) opt.body.version = repairVersions[orderPath[1]];
+  }
   var token = S.token;
   // 认证请求不绑定厂区代次：同一个令牌的退出或改密结果必须生效。
   var valid = writing && ['/api/login', '/api/logout', '/api/changepwd'].includes(path)
@@ -102,7 +116,8 @@ function api(path, opt) {
     .then(function (r) {
       return (opt.download && r.ok && !(r.headers.get('content-type') || '').includes('json')
         ? r.blob() : r.json().catch(function () { return null; })).then(function (j) {
-          if (!valid()) throw staleResponse();
+           if (!valid()) throw staleResponse();
+           if (r.ok && j) rememberRepairVersions(j);
           var protectedRequest = Boolean(S.token) && path !== '/api/login' && path !== '/api/logout';
           if (protectedRequest && r.status === 401) logout(true);
           if (protectedRequest && r.status === 403 && j && j.code === 'MAINTENANCE_ACCESS_REVOKED') {
@@ -974,16 +989,16 @@ function loadWeekPlan() {
     .catch(function (e) { $('#wkBody').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
 }
 /* 行内保存日期：权限由服务端 repairPerm 二次校验，前端只是少让不相干的人点 */
-function savePlanDate(id, field, v) {
-  var b = {}; b[field] = v || '';
+function savePlanDate(id, field, v, version) {
+  var b = { version: version }; b[field] = v || '';
   api('/api/repairs/' + id, { method: 'PUT', body: b }).then(function () {
     toast('企划要求完成日已保存' + (v ? '：' + v : '（已清空）'));
     loadWeekPlan();
   }).catch(function (e) { toast(e.message, true); loadWeekPlan(); });
 }
 /* 行内保存修模顺序（原表 L 列一格）：「特急」→ priority=特急；数字 → priority=普通 + queueNo=数字；清空 → 都清 */
-function savePlanSeq(id, v) {
-  var b = { priority: v === '特急' ? '特急' : '普通', queueNo: /^\d+$/.test(v) ? v : '' };
+function savePlanSeq(id, v, version) {
+  var b = { version: version, priority: v === '特急' ? '特急' : '普通', queueNo: /^\d+$/.test(v) ? v : '' };
   api('/api/repairs/' + id, { method: 'PUT', body: b }).then(function () {
     toast('修模顺序已保存' + (v ? '：' + v : '（已清空）'));
     loadWeekPlan();
@@ -991,8 +1006,8 @@ function savePlanSeq(id, v) {
 }
 /* 行内保存模具状态（原表红色 R 列「模具报试 OK-NG」，下标制工）：只有 OK / NG / 空白 三种。
    填 OK/NG 会联动流程状态（OK→已结案、NG→待返修），该行可能随即移出「仅看在修」筛选 */
-function savePlanResult(id, v) {
-  api('/api/repairs/' + id, { method: 'PUT', body: { result: v || '' } }).then(function () {
+function savePlanResult(id, v, version) {
+  api('/api/repairs/' + id, { method: 'PUT', body: { result: v || '', version: version } }).then(function () {
     toast('模具状态已保存' + (v ? '：' + v + '，流程状态已联动' : '：空白'));
     loadWeekPlan();
   }).catch(function (e) { toast(e.message, true); loadWeekPlan(); });
@@ -1004,7 +1019,7 @@ function renderWeek() {
   if (!rows.length) { $('#wkBody').innerHTML = '<div class="empty">没有符合条件的修模单，换个筛选或取消「仅看在修」再试</div>'; return; }
   var dcell = function (r, field, v, can) {
     if (!can) return '<td class="small mono">' + (v ? esc(v) : '<span class="muted">—</span>') + '</td>';
-    return '<td><input type="date" value="' + v + '" onchange="savePlanDate(\'' + r.id + '\',\'' + field + '\',this.value)"></td>';
+    return '<td><input type="date" value="' + v + '" onchange="savePlanDate(\'' + r.id + '\',\'' + field + '\',this.value,' + r.version + ')"></td>';
   };
   /* 修模顺序格：只读显示特急红标 / 数字；计划可下拉改（特急、1、2、3、清空） */
   var seqcell = function (r) {
@@ -1013,7 +1028,7 @@ function renderWeek() {
       ? '<span class="pill" style="background:#A32D2D;color:#fff">特急</span>'
       : (v ? '<b class="mono">' + esc(v) + '</b>' : '<span class="muted">—</span>')) + '</td>';
     var opts = ['', '特急', '1', '2', '3'];
-    return '<td><select onchange="savePlanSeq(\'' + r.id + '\',this.value)" style="width:82px">' +
+    return '<td><select onchange="savePlanSeq(\'' + r.id + '\',this.value,' + r.version + ')" style="width:82px">' +
       opts.map(function (o) {
         return '<option value="' + o + '"' + (v === o ? ' selected' : '') + '>' + (o || '未排') + '</option>';
       }).join('') + '</select></td>';
@@ -1033,7 +1048,7 @@ function renderWeek() {
           : '<span class="small muted">空白</span>')) + '</td>';
     }
     var opts = ['', 'OK', 'NG'];
-    return '<td><select onchange="savePlanResult(\'' + r.id + '\',this.value)" style="width:76px">' +
+    return '<td><select onchange="savePlanResult(\'' + r.id + '\',this.value,' + r.version + ')" style="width:76px">' +
       opts.map(function (o) {
         return '<option value="' + o + '"' + (v === o ? ' selected' : '') + '>' + (o || '空白') + '</option>';
       }).join('') + '</select></td>';
@@ -1681,21 +1696,21 @@ function loadMine() {
         '<td class="num small">' + (r.urgeCount ? '<b style="color:#A32D2D">' + r.urgeCount + '</b>' : '—') + '</td>' +
         '<td class="small">' + (r.acceptResult ? '<span class="pill ' + (r.acceptResult === '合格' ? 's-已结案' : 's-待返修') + '">' + esc(r.acceptResult) + '</span>' : '—') + '</td>' +
         '<td style="text-align:right;white-space:nowrap">' +
-        (open ? '<button class="btn sm ghost" onclick="urge(\'' + r.id + '\')">催办</button> ' : '') +
+        (open ? '<button class="btn sm ghost" onclick="urge(\'' + r.id + '\',' + r.version + ')">催办</button> ' : '') +
         '<button class="btn sm" onclick="openRepair(\'' + r.id + '\')">' + (open ? '看进度' : '验收/详情') + '</button></td></tr>';
     });
     $('#myTable').innerHTML = h + '</tbody></table>';
   });
 }
-function urge(id) {
-  api('/api/repairs/' + id + '/urge', { method: 'POST' }).then(function (j) {
+function urge(id, version) {
+  api('/api/repairs/' + id + '/urge', { method: 'POST', body: { version: version } }).then(function (j) {
     toast('已催办，第 ' + j.repair.urgeCount + ' 次');
     if (S.view === 'mine') loadMine();
     refreshTodo();
   }).catch(function (e) { toast(e.message, true); });
 }
-function acceptBox(id) {
-  S.cur = { id: id };
+function acceptBox(id, version) {
+  S.cur = { id: id, version: version };
   $('#modalHost').innerHTML = '<div class="modal"><div class="mbg" onclick="closeModal()"></div><div class="mbox">' +
     '<div class="mh">维修验收<button onclick="closeModal()">×</button></div><div class="mbody">' +
     '<div class="frm"><div class="full"><label>验收结论</label>' +
@@ -1707,7 +1722,7 @@ function acceptBox(id) {
 function submitAccept() {
   var r = $('#aResult').value, rm = $('#aRemark').value.trim();
   if (r === '不合格' && !rm) return toast('不合格请填写原因', true);
-  api('/api/repairs/' + S.cur.id + '/accept', { method: 'POST', body: { result: r, remark: rm } }).then(function (j) {
+  api('/api/repairs/' + S.cur.id + '/accept', { method: 'POST', body: { result: r, remark: rm, version: S.cur.version } }).then(function (j) {
     closeModal(); toast('验收已提交：' + r);
     if (S.view === 'mine') loadMine(); else if (S.view === 'ledger') loadLedger();
     refreshTodo();
@@ -2017,6 +2032,13 @@ function closeDrawer() {
   repairDetailRequest++;
   $('#drawer').classList.remove('on'); $('#mask').classList.remove('on'); S.cur = null; S.dirty = {};
 }
+function maintenanceLogText(entry) {
+  var actions = { create: '创建', update: '修改', delete: '删除', claim: '接单', urge: '催办', accept: '验收' };
+  var value = function (v) { return v === null || v === undefined || v === '' ? '空' : String(v); };
+  var change = function (item) { return (item.label || item.field || '字段') + '：' + value(item.from) + ' → ' + value(item.to); };
+  if (Array.isArray(entry.changes)) return (actions[entry.action] || entry.action || '修改') + ' · ' + entry.changes.map(change).join('；');
+  return entry.action || change(entry);
+}
 function renderDrawer(r, log) {
   $('#dNo').innerHTML = r.no ? esc(r.no) : '<span class="muted">单号待补</span>';
   $('#dSub').innerHTML = '<span class="mono">' + nm(r.moldNo) + '</span>' +
@@ -2051,13 +2073,12 @@ function renderDrawer(r, log) {
       return '<div><label>' + label + lock + '</label><select data-f="' + k + '"' + dis + '>' + opts + '</select></div>';
     }
     if (type === 'textarea') return '<div class="full"><label>' + label + lock + '</label><textarea data-f="' + k + '" rows="2"' + dis + '>' + esc(v) + '</textarea></div>';
-    if (k === 'repairer' && !dis && (S.boot.repairers || []).length) {
-      /* 派工下拉：可派的人 = 维修方（模具维修/维修组/模房名单），历史值不在名单里也保留 */
-      var ro = S.boot.repairers.slice();
-      if (v && ro.indexOf(v) < 0) ro.push(v);
-      return '<div><label>' + label + lock + '</label><select data-f="repairer"' + dis + '>' +
-        '<option value="">' + (v ? '未改派' : '未派') + '</option>' +
-        ro.map(function (o) { return '<option' + (v === o ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') +
+    if (k === 'repairer' && !dis && (S.boot.repairerOptions || []).length) {
+      /* ID由用户明确选择；历史姓名只显示，不按同名自动绑定。 */
+      var ro = S.boot.repairerOptions;
+      return '<div><label>' + label + lock + '</label><select data-f="repairerId"' + dis + '>' +
+        '<option value="">' + esc(v ? '当前：' + v + '（未改派）' : '未派') + '</option>' +
+        ro.map(function (o) { return '<option value="' + esc(o.id) + '"' + (r.repairerId === o.id ? ' selected' : '') + '>' + esc(o.name + ' [' + o.id + ']') + '</option>'; }).join('') +
         '</select></div>';
     }
     return '<div><label>' + label + lock + '</label><input type="text" data-f="' + k + '" value="' + esc(v) + '"' + dis + '></div>';
@@ -2123,7 +2144,7 @@ function renderDrawer(r, log) {
   body += '<div class="sec-t">操作留痕 <span>最近 ' + log.length + ' 条</span></div>';
   if (!log.length) body += '<div class="small muted">暂无修改记录（历史导入单）</div>';
   log.forEach(function (l) {
-    var txt = l.action ? l.action : (l.label + '：' + (l.from || '空') + ' → ' + (l.to || '空'));
+    var txt = maintenanceLogText(l);
     body += '<div class="logline"><b>' + esc(l.by || '') + '</b><span>' + esc(txt) + '</span><span class="t">' + esc((l.at || '').slice(0, 16).replace('T', ' ')) + '</span></div>';
   });
   $('#dBody').innerHTML = body;
@@ -2143,10 +2164,10 @@ function renderDrawer(r, log) {
   $('#dFoot').innerHTML = foot;
   $('#btnClose').onclick = closeDrawer;
   if ($('#btnSave')) $('#btnSave').onclick = saveRepair;
-  if ($('#btnUrge')) $('#btnUrge').onclick = function () { urge(r.id); closeDrawer(); };
-  if ($('#btnAccept')) $('#btnAccept').onclick = function () { closeDrawer(); acceptBox(r.id); };
+  if ($('#btnUrge')) $('#btnUrge').onclick = function () { urge(r.id, r.version); closeDrawer(); };
+  if ($('#btnAccept')) $('#btnAccept').onclick = function () { closeDrawer(); acceptBox(r.id, r.version); };
   if ($('#btnClaim')) $('#btnClaim').onclick = function () {
-    api('/api/repairs/' + r.id + '/claim', { method: 'POST' }).then(function (j) {
+    api('/api/repairs/' + r.id + '/claim', { method: 'POST', body: { version: r.version } }).then(function (j) {
       toast('已接单：' + j.repair.no); openRepair(r.id); refreshTodo(); loadLedger();
     }).catch(function (e) { toast(e.message, true); });
   };
@@ -2161,6 +2182,7 @@ function saveRepair() {
   var body = {};
   Object.keys(S.dirty).forEach(function (k) { body[k] = S.dirty[k]; });
   if (!Object.keys(body).length) return toast('没有修改内容');
+  body.version = S.cur.version;
   button.disabled = true;
   api('/api/repairs/' + id, { method: 'PUT', body: body }).then(function (j) {
     toast('已保存 ' + (j.changed || []).length + ' 项修改');
@@ -2193,7 +2215,7 @@ function newRepair() {
     '<div><label>报修部门</label><select id="nDept">' + (b.depts || []).map(function (d) {
       return '<option' + (d === S.user.dept ? ' selected' : '') + '>' + esc(d) + '</option>';
     }).join('') + '</select></div>' +
-    '<div><label>报修人</label><input id="nReporter" value="' + esc(S.user.name) + '"></div>' +
+    '<div><label>报修人</label><input id="nReporter" value="' + esc(S.user.name) + '" readonly></div>' +
     '<div><label>开单日期</label><input type="date" id="nOpen" value="' + todayStr() + '"></div>' +
     '<div><label>企划要求完成日</label><input type="date" id="nReq"></div>' +
     '<div class="full"><label>问题描述</label><textarea id="nDefect" rows="3" placeholder="例：图纸34号球标尺寸不良（要求19.02-19.05，实测18.97）"></textarea></div>' +
@@ -2210,7 +2232,7 @@ function submitNew() {
     partNo: $('#nPartNo').value.trim(), partName: $('#nPartName').value.trim(),
     abnormalType: $('#nType').value, priority: $('#nPri').value,
     openDate: $('#nOpen').value, reqDate: $('#nReq').value,
-    dept: $('#nDept').value, reporter: $('#nReporter').value.trim(),
+    dept: $('#nDept').value, reporterId: S.user.id,
     defect: $('#nDefect').value.trim(), remark: $('#nRemark').value.trim(),
     site: S.site
   };

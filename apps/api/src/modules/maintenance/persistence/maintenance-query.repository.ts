@@ -78,7 +78,7 @@ function ledgerSource(scope: MaintenanceQueryScope, includeDepartment: boolean) 
   return Prisma.sql`(
     SELECT core.*, ${STATUS} AS status, ${department} AS repair_dept
     FROM (
-      SELECT id, position, payload,
+       SELECT id, position, payload || jsonb_build_object('version', version) AS payload,
         COALESCE(payload->>'no', '') AS no,
         COALESCE(payload->>'moldNo', '') AS mold_no,
         COALESCE(payload->>'partNo', '') AS part_no,
@@ -208,7 +208,7 @@ export class MaintenanceQueryRepository {
 
   async detail(tx: Prisma.TransactionClient, site: string, id: string) {
     const [row] = await tx.$queryRaw<{ payload: MaintenanceRow }[]>`
-      SELECT payload FROM maintenance_orders WHERE id = ${id} AND ${scoped(site)}`
+      SELECT payload || jsonb_build_object('version', version) AS payload FROM maintenance_orders WHERE id = ${id} AND ${scoped(site)}`
     return row?.payload
   }
 

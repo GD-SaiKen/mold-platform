@@ -618,9 +618,11 @@ function createMaintenanceRules(db, businessDay, policy) {
     return null;
   }
   function repairView(user, r) {
+    r = { ...r, version: Number(r.version) || 1 };
     const p = repairPerm(user, r);
     return {
-      id: r.id, no: r.no, moldNo: r.moldNo, partNo: r.partNo, partName: r.partName,
+      id: r.id, version: r.version, reporterId: r.reporterId, repairerId: r.repairerId, confirmerId: r.confirmerId,
+      no: r.no, moldNo: r.moldNo, partNo: r.partNo, partName: r.partName,
       site: repairSite(r),
       abnormalType: r.abnormalType, priority: r.priority, queueNo: r.queueNo, defect: r.defect,
       openDate: r.openDate, reporter: r.reporter, dept: r.dept || '', repairer: r.repairer,
@@ -853,6 +855,7 @@ function createMaintenanceRules(db, businessDay, policy) {
           /* 派工权人（模房名单）与可派给的维修人员（维修组 + 模房名单本人）——按当前平台过滤 */
           dispatchers: db.users.filter((x) => writeRoleOf(x, site) === '模房' && onSite(x) && !x.disabled).map((x) => x.name),
           repairers: db.users.filter((x) => (x.repairTeam || writeRoleOf(x, site) === '模房') && onSite(x) && !x.disabled).map((x) => x.name),
+          repairerOptions: db.users.filter((x) => (x.repairTeam || writeRoleOf(x, site) === '模房') && onSite(x) && !x.disabled).map((x) => ({ id: x.id, name: x.name })),
           today: today()
         });
       }

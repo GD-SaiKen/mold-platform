@@ -8,6 +8,9 @@ import { MaintenanceQueryService, type MaintenanceReadQueries } from './maintena
 import { MaintenanceRepository, type MaintenanceState } from './maintenance.repository'
 import { capabilitiesOf, policyFor, type MaintenancePolicyFunctions, writeRoleOf } from './domain/maintenance-policy'
 import { statusOf } from './domain/maintenance-status'
+import { MaintenanceCommandService, type OrderCommand } from './maintenance-command.service'
+import { MaintenanceAccessService } from './maintenance-access.service'
+import { createMaintenanceRules } from './maintenance-read-rules'
 
 interface MaintenanceRequest {
   method: string
@@ -56,6 +59,8 @@ export class MaintenanceService {
     private readonly queries: MaintenanceQueryService,
     private readonly identities: MaintenanceIdentityService,
     private readonly auth: AuthService,
+    private readonly commands: MaintenanceCommandService,
+    private readonly access: MaintenanceAccessService,
   ) {}
 
   async login(input: LoginDto) {
@@ -89,13 +94,15 @@ export class MaintenanceService {
     const digest = transport === 'cookie' ? maintenanceCookieDigest(request.headers.cookie)
       : /^Bearer [a-f0-9]{48}$/.test(authorization ?? '') ? digestSession(authorization!.slice(7)) : ''
     const writing = ['POST', 'PUT', 'DELETE'].includes(request.method)
+    const orderMatch = resource.match(/^repairs(?:\/([\w-]+)(?:\/(claim|urge|accept))?)?$/)
+    const orderWriting = writing && !!orderMatch
     const queryRead = request.method === 'GET' && (
       /^repairs(?:\/[\w-]+)?$/.test(resource)
       || resource === 'stats' || resource === 'todo'
       || (resource === 'summary' && url.searchParams.get('view') === 'ledger')
       || (resource === 'export.csv' && url.searchParams.get('kind') !== 'summary')
     )
-    const includeRepairs = !queryRead && !['login', 'logout', 'me', 'changepwd', 'bootstrap'].includes(resource)
+    const includeRepairs = !orderWriting && !queryRead && !['login', 'logout', 'me', 'changepwd', 'bootstrap'].includes(resource)
       && (digest !== '' || writing)
     const includeAttendance = resource === 'attendance'
     const internalRequest = { ...request, url: '/api/' + resource + url.search }
@@ -143,6 +150,22 @@ export class MaintenanceService {
         }
         if (error instanceof HttpException && error.getStatus() < 500) return legacyJson(error.getStatus(), { error: error.message })
         throw error
+      }
+      if (orderWriting) {
+        try {
+          const person = next.users.find(p => p.id === (identity?.id ?? next.sessions[digest]?.userId))
+          if (!person) return legacyJson(401, { error: '未登录' })
+          const site = String(request.body.site || url.searchParams.get('site') || '')
+          const access = this.access.forPersonnel(person.id, { ...person, mustChangePwd: identity ? identity.mustChangePassword : person.mustChangePwd }, site)
+          const kind = orderMatch![2] || (request.method === 'POST' && !orderMatch![1] ? 'create' : request.method === 'PUT' ? 'update' : request.method === 'DELETE' ? 'delete' : '')
+          if (!kind) return legacyJson(405, { error: '请求方法不受支持' })
+          const result = await this.commands.execute(tx, access, { kind: kind as OrderCommand['kind'], id: orderMatch![1], body: request.body })
+          return legacyJson(200, { ...result, repair: createMaintenanceRules({ users: next.users.map(p => ({ name: String(p.name || ''), dept: String(p.dept || '') })) }, access.today).repairView(access.personnel, result.repair),
+            log: Array.isArray(result.repair.log) ? result.repair.log.slice(-30).reverse() : [] })
+        } catch (error) {
+          if (error instanceof HttpException && error.getStatus() < 500) return legacyJson(error.getStatus(), { error: error.message })
+          throw error
+        }
       }
       const result = await handleMaintenance(internalRequest, next, this.credentials, revocations,
         queryRead ? this.queries.inSnapshot(tx) : undefined, identity, maintenancePolicy)

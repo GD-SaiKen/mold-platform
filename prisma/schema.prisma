@@ -383,6 +383,24 @@ model MaintenanceOrder {
   id        String    @id
   position  BigInt    @unique @default(autoincrement())
   payload   Json
+  version   Int       @default(1)
+  site      String?
+  no        String?
+  moldNo    String?   @map("mold_no")
+  openDate  String?   @map("open_date")
+  reqDate   String?   @map("req_date")
+  firstReplyDate String? @map("first_reply_date")
+  replyDate String?   @map("reply_date")
+  arriveDate String?  @map("arrive_date")
+  trialDate String?   @map("trial_date")
+  confirmDate String? @map("confirm_date")
+  acceptDate String?  @map("accept_date")
+  urgentDate String?  @map("urgent_date")
+  result    String?
+  reporterId String?  @map("reporter_id")
+  repairerId String?  @map("repairer_id")
+  confirmerId String? @map("confirmer_id")
+  backfilledAt DateTime? @db.Timestamptz(3) @map("backfilled_at")
   deletedAt DateTime? @db.Timestamptz(3) @map("deleted_at")
 
   @@map("maintenance_orders")

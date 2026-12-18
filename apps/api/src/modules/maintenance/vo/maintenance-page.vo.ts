@@ -44,6 +44,10 @@ class MaintenanceLogVo {
 
 export class MaintenanceOrderVo {
   @ApiProperty() id!: string
+  @ApiProperty() version!: number
+  @ApiProperty({ type: String, nullable: true }) reporterId!: string | null
+  @ApiProperty({ type: String, nullable: true }) repairerId!: string | null
+  @ApiProperty({ type: String, nullable: true }) confirmerId!: string | null
   @ApiProperty() no!: string
   @ApiProperty() moldNo!: string
   @ApiProperty() partNo!: string

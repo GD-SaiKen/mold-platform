@@ -1,0 +1,20 @@
+-- Only new writes populate these columns. Historical payload backfill is Task06.
+ALTER TABLE maintenance_orders
+  ADD COLUMN version INTEGER NOT NULL DEFAULT 1,
+  ADD COLUMN site TEXT,
+  ADD COLUMN no TEXT,
+  ADD COLUMN mold_no TEXT,
+  ADD COLUMN open_date TEXT,
+  ADD COLUMN req_date TEXT,
+  ADD COLUMN first_reply_date TEXT,
+  ADD COLUMN reply_date TEXT,
+  ADD COLUMN arrive_date TEXT,
+  ADD COLUMN trial_date TEXT,
+  ADD COLUMN confirm_date TEXT,
+  ADD COLUMN accept_date TEXT,
+  ADD COLUMN urgent_date TEXT,
+  ADD COLUMN result TEXT,
+  ADD COLUMN reporter_id TEXT,
+  ADD COLUMN repairer_id TEXT,
+  ADD COLUMN confirmer_id TEXT,
+  ADD COLUMN backfilled_at TIMESTAMPTZ(3);

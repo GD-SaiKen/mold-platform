@@ -46,7 +46,7 @@ export class MaintenanceRepository {
     ])
     return {
       users: accounts.map(({ payload }) => payload as MaintenanceRow),
-      repairs: orders.map(({ payload }) => payload as MaintenanceRow),
+      repairs: orders.map(({ payload, version }) => ({ ...payload as MaintenanceRow, version })),
       attendance: Object.fromEntries(attendance.map(({ month, payload }) => [month, payload])) as MaintenanceState['attendance'],
       sessions: session ? { [session.digest]: { userId: session.userId, createdAt: session.createdAt.getTime() } } : {},
       retired: identities.map(row => row.maintenanceAccountId),
@@ -66,15 +66,7 @@ export class MaintenanceRepository {
         where: { id: payload.id }, update: { payload }, create: { id: payload.id, payload },
       })
     }
-    for (const payload of changedRows(before.repairs, after.repairs)) {
-      await tx.maintenanceOrder.upsert({
-        where: { id: payload.id }, update: { payload }, create: { id: payload.id, payload },
-      })
-    }
-    const deletedOrders = missingKeys(before.repairs.map(({ id }) => id), after.repairs.map(({ id }) => id))
-    if (deletedOrders.length) {
-      await tx.maintenanceOrder.updateMany({ where: { id: { in: deletedOrders } }, data: { deletedAt: new Date() } })
-    }
+    if (JSON.stringify(before.repairs) !== JSON.stringify(after.repairs)) throw new Error('工单必须通过按单命令写入')
     for (const [month, payload] of Object.entries(after.attendance)) {
       if (JSON.stringify(payload) === JSON.stringify(before.attendance[month])) continue
       await tx.maintenanceAttendance.upsert({ where: { month }, create: { month, payload }, update: { payload } })

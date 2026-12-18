@@ -12,11 +12,13 @@ import { MaintenanceQueryService } from './maintenance-query.service'
 import { MaintenanceRepository } from './maintenance.repository'
 import { MaintenanceV2Controller } from './maintenance-v2.controller'
 import { MaintenanceService } from './maintenance.service'
+import { MaintenanceCommandService } from './maintenance-command.service'
+import { MaintenanceOrderRepository } from './persistence/maintenance-order.repository'
 
 @Module({
   imports: [AuthModule, AuditModule],
   controllers: [MaintenanceAuthController, MaintenanceV2Controller, MaintenanceController],
-  providers: [MaintenanceService, MaintenanceRepository, MaintenanceQueryService, MaintenanceQueryRepository,
+  providers: [MaintenanceOrderRepository, MaintenanceCommandService, MaintenanceService, MaintenanceRepository, MaintenanceQueryService, MaintenanceQueryRepository,
     MaintenanceAccessService, MaintenanceIdentityService, MaintenanceIdentityRepository],
 })
 export class MaintenanceModule {}

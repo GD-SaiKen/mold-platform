@@ -65,7 +65,9 @@ function orderView(row: MaintenanceRow, rules: ReturnType<typeof createMaintenan
   personnel: MaintenanceAccess['personnel']): MaintenanceOrderVo {
   const { repairDept, status, sla, judge, perms, myRole } = rules.repairView(personnel, row)
   return {
-    id: row.id, no: text(row.no), moldNo: text(row.moldNo), partNo: text(row.partNo), partName: text(row.partName),
+    id: row.id, version: Number(row.version) || 1, reporterId: text(row.reporterId) || null,
+    repairerId: text(row.repairerId) || null, confirmerId: text(row.confirmerId) || null,
+    no: text(row.no), moldNo: text(row.moldNo), partNo: text(row.partNo), partName: text(row.partName),
     site: text(row.site) || '注塑', abnormalType: text(row.abnormalType), priority: text(row.priority),
     queueNo: text(row.queueNo), defect: text(row.defect), reporter: text(row.reporter), dept: text(row.dept),
     repairer: text(row.repairer), confirmer: text(row.confirmer),
