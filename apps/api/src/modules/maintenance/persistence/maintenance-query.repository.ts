@@ -25,6 +25,7 @@ export type MaintenanceTodoScope = MaintenanceQueryScope & {
   canConfirm: boolean
   canReport: boolean
   canPlan: boolean
+  personnelId?: string
 }
 type Count = { total: bigint }
 type TodoGroup = 'claim' | 'fill' | 'confirm' | 'accept' | 'mine' | 'plan'
@@ -160,21 +161,24 @@ function ledgerFilter(scope: MaintenanceQueryScope, filters: MaintenanceFilters)
 }
 
 /** 待办归属按身份和状态计算，明细与角标共享分组条件。 */
-function todoAssignments(scope: MaintenanceTodoScope) {
+function todoAssignments(scope: MaintenanceTodoScope, filters: MaintenanceFilters = {}) {
   const closed = Prisma.sql`status IN ('已结案', '待返修')`
   const reporter = Prisma.sql`COALESCE(payload->>'reporter', '')`
   const confirmer = Prisma.sql`COALESCE(payload->>'confirmer', '')`
-  const mine = Prisma.sql`${reporter} = ${scope.reporter}`
-  const assigned = Prisma.sql`repairer = ${scope.reporter}`
+  const mine = scope.personnelId ? Prisma.sql`payload->>'reporterId' = ${scope.personnelId}` : Prisma.sql`${reporter} = ${scope.reporter}`
+  const assigned = scope.personnelId ? Prisma.sql`payload->>'repairerId' = ${scope.personnelId}` : Prisma.sql`repairer = ${scope.reporter}`
+  const confirming = scope.personnelId
+    ? Prisma.sql`COALESCE(payload->>'confirmerId', '') IN ('', ${scope.personnelId})`
+    : Prisma.sql`${confirmer} IN ('', ${scope.reporter})`
   return Prisma.sql`
-    FROM ${ledgerSource(scope, false)}
+    FROM ${scope.personnelId ? Prisma.sql`(SELECT * FROM ${ledgerFilter(scope, filters)}) eligible` : ledgerSource(scope, false)}
     CROSS JOIN LATERAL (VALUES
       ('claim', ${scope.canClaim} AND status = '待接单'),
       ('fill', ${assigned} AND status IN ('已接单', '维修中', '待返修')),
       ('confirm', ${scope.canConfirm} AND status IN ('待试模', '待确认', '待判定')
-        AND ${confirmer} IN ('', ${scope.reporter})),
+         AND ${confirming}),
       ('accept', ${scope.canReport} AND ${closed} AND accepted = ''
-        AND (${mine} OR (${reporter} = '' AND dept <> '' AND dept = ${scope.dept}))
+         AND (${mine} OR (${scope.personnelId ? Prisma.sql`COALESCE(payload->>'reporterId', '') = ''` : Prisma.sql`${reporter} = ''`} AND dept <> '' AND dept = ${scope.dept}))
         AND ${addDays(Prisma.sql`confirmed`, 30)} >= ${scope.today}),
       ('mine', NOT (${closed}) AND (${mine} OR ${assigned}) AND requested <> '' AND requested < ${scope.today}),
       ('plan', ${scope.canPlan} AND NOT (${closed}) AND requested = '')
@@ -184,6 +188,18 @@ function todoAssignments(scope: MaintenanceTodoScope) {
 
 @Injectable()
 export class MaintenanceQueryRepository {
+  /** V2按可靠身份计算待办；SQL去重后分页，不受legacy每组100条限制。 */
+  async workTodos(tx: Prisma.TransactionClient, scope: MaintenanceTodoScope, query: MaintenancePageQuery) {
+    const source = todoAssignments(scope, query)
+    const [{ total }] = await tx.$queryRaw<Count[]>`SELECT count(DISTINCT payload->>'id') AS total ${source}`
+    const rows = await tx.$queryRaw<{ payload: MaintenanceRow }[]>`
+      SELECT payload FROM (SELECT DISTINCT ON (payload->>'id') payload - 'log' AS payload, position,
+        status, priority, urgency, opened
+        ${source} ORDER BY payload->>'id', position) unique_orders
+      ORDER BY ${SORT} LIMIT ${query.limit} OFFSET ${query.offset}`
+    return { total: Number(total), repairs: rows.map(row => row.payload) }
+  }
+
   async page(tx: Prisma.TransactionClient, scope: MaintenanceQueryScope, query: MaintenancePageQuery) {
     const source = ledgerFilter(scope, query)
     const [{ total }] = await tx.$queryRaw<Count[]>`SELECT count(*) AS total FROM ${source}`
@@ -191,6 +207,16 @@ export class MaintenanceQueryRepository {
       SELECT payload - 'log' AS payload FROM ${source} ORDER BY ${SORT}
       LIMIT ${query.limit} OFFSET ${query.offset}`
     return { total: Number(total), repairs: repairs.map(({ payload }) => payload) }
+  }
+
+  async moldGroups(tx: Prisma.TransactionClient, scope: MaintenanceQueryScope, query: MaintenancePageQuery) {
+    const source = Prisma.sql`(SELECT COALESCE(NULLIF(mold_no, ''), no) AS mold_key, position
+      FROM ${ledgerFilter(scope, query)}) keyed`
+    const [{ total }] = await tx.$queryRaw<Count[]>`SELECT count(DISTINCT mold_key) AS total FROM ${source} WHERE mold_key <> ''`
+    const rows = await tx.$queryRaw<{ moldKey: string; orderCount: bigint }[]>`
+      SELECT mold_key AS "moldKey", count(*) AS "orderCount" FROM ${source} WHERE mold_key <> ''
+      GROUP BY mold_key ORDER BY min(position), mold_key LIMIT ${query.limit} OFFSET ${query.offset}`
+    return { total: Number(total), list: rows.map(row => ({ ...row, orderCount: Number(row.orderCount) })) }
   }
 
   async exportLedger(tx: Prisma.TransactionClient, scope: MaintenanceQueryScope, filters: MaintenanceFilters,

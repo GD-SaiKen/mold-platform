@@ -7,4 +7,7 @@
 export const maintenanceMenu = [
   { name: 'maintenance-home', label: '工作台' },
   { name: 'maintenance-repairs', label: '工单台账' },
+  { name: 'maintenance-todos', label: '我的待办' },
+  { name: 'maintenance-plans', label: '修模计划' },
+  { name: 'maintenance-molds', label: '按模追溯' },
 ] as const

@@ -1,8 +1,11 @@
 <template>
   <section class="maintenance-repairs" aria-label="工单列表">
-    <Crud :columns="columns" :mobile-columns="mobileColumns" :filters="filters"
+    <RouterLink v-if="route.name === 'maintenance-molds' && route.query.moldKey"
+      :to="{ query: { ...route.query, moldKey: undefined, page: undefined, id: undefined } }">返回模具归集</RouterLink>
+    <Crud :key="revision" :columns="moldGroups ? groupColumns : columns" :mobile-columns="moldGroups ? groupColumns : mobileColumns" :filters="filters"
       :query="query" :load="load" @query-change="changeQuery">
       <template #filters-actions>
+        <ElButton v-if="capabilities?.report" @click="creating = true">新建工单</ElButton>
         <ElButton plain type="success" :loading="exporting" @click="exportCsv">导出 CSV</ElButton>
       </template>
       <template #col-status="{ row }">
@@ -12,9 +15,18 @@
       </template>
       <template #col-no="{ row }">
         <RouterLink class="maintenance-repairs__detail-link" :to="detailLocation(row.id)"
-                    :aria-label="'详情 ' + (row.no || row.id)">
+                    :aria-label="'详情 ' + (workPage ? row.id : (row.no || row.id))">
           {{ row.no || '单号待补' }}
         </RouterLink>
+      </template>
+      <template #col-moldKey="{ row }">
+        <RouterLink :to="{ query: { ...route.query, moldKey: row.moldKey, page: undefined } }"
+          :aria-label="'追溯 ' + row.moldKey">{{ row.moldKey }}</RouterLink>
+      </template>
+      <template #col-orderCount="{ row }"><span :aria-label="'工单数 ' + row.moldKey">{{ row.orderCount }}</span></template>
+      <template v-for="cell in planFields" :key="cell.key" #[`col-${cell.key}`]="{ row }">
+        <MaintenancePlanCell v-if="route.name === 'maintenance-plans'" :order="row" :field="cell.key" :label="cell.label" @saved="refreshPlan" />
+        <span v-else>{{ row[cell.key] }}</span>
       </template>
     </Crud>
     <p v-if="exportError" class="maintenance-repairs__error" role="alert">{{ exportError }}</p>
@@ -25,13 +37,25 @@
         <p>{{ detailError }}</p>
         <ElButton plain type="primary" @click="loadDetail">重试详情</ElButton>
       </div>
-      <MaintenanceDetail v-else-if="detail" :order="detail" />
+      <template v-else-if="detail">
+        <MaintenanceDetail :order="detail" />
+        <MaintenanceOrderForm :order="detail" :capabilities="capabilities" @saved="saved" @deleted="closeDetail" />
+      </template>
+    </BaseDrawer>
+    <BaseDrawer v-model="creating" title="新建工单" size="min(100%, 720px)">
+      <MaintenanceOrderForm v-if="creating" :capabilities="capabilities" @saved="saved" />
     </BaseDrawer>
   </section>
 </template>
 
 <script setup lang="ts">
 import { ElButton, ElTag } from 'element-plus'
+import { computed, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { useMaintenanceWorkApi, type WorkPage } from '@/api/maintenance-work'
+import { useMaintenanceSession } from '@/stores/maintenance-session'
+import MaintenanceOrderForm from '@/components/maintenance-order-form/maintenance-order-form.vue'
+import MaintenancePlanCell from '@/components/maintenance-order-form/maintenance-plan-cell.vue'
 
 import BaseDrawer from '@/components/base-drawer/base-drawer.vue'
 import Crud from '@/components/crud/crud.vue'
@@ -42,6 +66,30 @@ import { useLedger } from './use-ledger'
 
 const { query, load, changeQuery, id, detail, detailLoading, detailError, detailLocation, closeDetail, loadDetail,
   exportCsv, exporting, exportError } = useLedger()
+const session = useMaintenanceSession()
+const router = useRouter()
+const route = useRoute()
+const workPage = route.name !== 'maintenance-repairs'
+const moldGroups = computed(() => route.name === 'maintenance-molds' && !route.query.moldKey)
+const groupColumns: CrudColumn[] = [{ prop: 'moldKey', label: '模具编号' }, { prop: 'orderCount', label: '工单数' }]
+const planFields = [{ key: 'reqDate', label: '企划要求日期' }, { key: 'priority', label: '优先级' },
+  { key: 'queueNo', label: '顺序' }, { key: 'firstReplyDate', label: '首次回复日期' }, { key: 'urgentDate', label: '特急日期' }]
+async function refreshPlan() { revision.value++; await session.retrySummary() }
+const revision = ref(0)
+const creating = ref(false)
+const capabilities = ref<WorkPage['capabilities']>()
+onMounted(async () => {
+  if (!session.site) return
+  const result = await useMaintenanceWorkApi().listWork('todos', { site: session.site, page: 1, pageSize: 1 })
+  capabilities.value = result.capabilities
+})
+async function saved(orderId: string) {
+  creating.value = false
+  revision.value++
+  await router.replace(detailLocation(orderId))
+  await loadDetail()
+  await session.retrySummary()
+}
 
 const columns: CrudColumn[] = [
   { prop: 'no', label: '单号', minWidth: 140 },
@@ -56,9 +104,11 @@ const columns: CrudColumn[] = [
   { prop: 'reporter', label: '报修人', minWidth: 100 },
   { prop: 'dept', label: '报修部门', minWidth: 112 },
   { prop: 'repairer', label: '维修人', minWidth: 100 },
+  ...(route.name === 'maintenance-plans' ? planFields.filter(field => field.key !== 'priority')
+    .map(field => ({ prop: field.key, label: field.label, minWidth: 160 })) : []),
 ]
 const mobileColumns = columns.filter(column =>
-  ['no', 'moldNo', 'status', 'openDate', 'defect', 'repairer'].includes(column.prop))
+  ['no', 'moldNo', 'status', 'openDate', 'defect', 'repairer', ...(route.name === 'maintenance-plans' ? planFields.map(field => field.key) : [])].includes(column.prop))
 
 function options(...values: string[]) {
   return values.map(value => ({ label: value, value }))

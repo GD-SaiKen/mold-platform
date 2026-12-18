@@ -6,11 +6,13 @@
  */
 import type { LedgerFilters, OrderDetail } from '@/api/maintenance-ledger'
 import type { CrudQuery } from '@/components/crud/list-query'
+import type { Page } from '@/utils/request'
 
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 
 import { useMaintenanceLedgerApi } from '@/api/maintenance-ledger'
+import { useMaintenanceWorkApi } from '@/api/maintenance-work'
 import { createListQuery } from '@/components/crud/list-query'
 import { useMaintenanceSession } from '@/stores/maintenance-session'
 import { RequestError } from '@/utils/request'
@@ -18,13 +20,13 @@ import { saveFile } from '@/utils/save-file'
 
 const filterKeys = [
   'mine', 'month', 'missing', 'scope', 'status', 'type', 'q', 'dept', 'repairer', 'moldNo',
-  'pri', 'judge', 'from', 'to', 'accept',
+  'pri', 'judge', 'from', 'to', 'accept', 'moldKey',
 ] as const
 
 function ledgerFilters(query: CrudQuery): LedgerFilters {
   const filters: LedgerFilters = {}
   for (const key of filterKeys) {
-    if (key === 'month') continue
+    if (key === 'month' || key === 'moldKey') continue
     const value = query[key]
     if (typeof value === 'string' && value.trim()) filters[key] = value.trim()
   }
@@ -45,6 +47,7 @@ export function useLedger() {
   const route = useRoute()
   const router = useRouter()
   const api = useMaintenanceLedgerApi()
+  const work = useMaintenanceWorkApi()
   const query = computed<CrudQuery>(previous => {
     const filters = Object.fromEntries(filterKeys.map(key => {
       const value = route.query[key]
@@ -70,10 +73,17 @@ export function useLedger() {
     return typeof linkedSite === 'string' && linkedSite && linkedSite !== session.site ? null : session.site
   }
 
-  function load(current: CrudQuery) {
+  function load(current: CrudQuery): Promise<Page<{ id: string }>> {
     const site = currentSite()
     if (!site) throw new RequestError('', undefined, true)
-    return api.listOrders({ ...ledgerFilters(current), site, page: current.page, pageSize: current.pageSize })
+    const kind = route.name === 'maintenance-todos' ? 'todos' : route.name === 'maintenance-plans' ? 'plans'
+      : route.name === 'maintenance-molds' ? 'molds' : undefined
+    const request = { ...ledgerFilters(current), site, page: current.page, pageSize: current.pageSize }
+    if (kind === 'molds') {
+      const key = route.query.moldKey
+      return typeof key === 'string' ? work.moldHistory(key, request) : work.moldGroups(request)
+    }
+    return kind ? work.listWork(kind, request) : api.listOrders(request)
   }
 
   function changeQuery(current: CrudQuery) {
@@ -117,7 +127,11 @@ export function useLedger() {
     exporting.value = true
     exportError.value = ''
     try {
-      const file = await api.exportOrders(site, ledgerFilters(query.value))
+      const filters = ledgerFilters(query.value)
+      if (route.name === 'maintenance-molds' && typeof route.query.moldKey === 'string') {
+        filters.moldNo = route.query.moldKey
+      }
+      const file = await api.exportOrders(site, filters)
       if (current === exportVersion) saveFile(file, site + '修模台账.csv')
     } catch (error) {
       if (current === exportVersion && !(error instanceof RequestError && error.stale)) {

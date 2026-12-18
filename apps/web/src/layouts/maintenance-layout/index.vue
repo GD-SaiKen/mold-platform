@@ -11,6 +11,7 @@
     <nav v-if="session.site" aria-label="维护平台" class="maintenance-layout__nav">
       <RouterLink v-for="item in maintenanceMenu" :key="item.name" :to="{ name: item.name }">
         {{ item.label }}
+        <span v-if="item.name === 'maintenance-todos' && todoTotal !== null" aria-label="待办数量">{{ todoTotal }}</span>
       </RouterLink>
     </nav>
 
@@ -59,6 +60,7 @@ import { useRoute, useRouter } from 'vue-router'
 
 import { intendedMaintenanceRoute } from '@/router/maintenance'
 import { useMaintenanceSession } from '@/stores/maintenance-session'
+import { useMaintenanceWorkApi } from '@/api/maintenance-work'
 
 import { maintenanceMenu } from './menu'
 
@@ -66,10 +68,22 @@ const session = useMaintenanceSession()
 const route = useRoute()
 const router = useRouter()
 const signingOut = ref(false)
+const todoTotal = ref<number | null>(null)
+const work = useMaintenanceWorkApi()
+let todoSequence = 0
+watch(() => [session.site, route.fullPath, session.summary] as const, async () => {
+  const sequence = ++todoSequence
+  todoTotal.value = null
+  if (!session.site) return
+  try {
+    const result = await work.listWork('todos', { site: session.site, page: 1, pageSize: 1 })
+    if (sequence === todoSequence) todoTotal.value = result.total
+  } catch { /* 会话失效由共享客户端处理，旧厂角标不回填。 */ }
+}, { immediate: true })
 let siteSelectionIntent = 0
 let pendingSiteNavigation: number | undefined
 
-const linkedSite = computed(() => route.name === 'maintenance-repairs' && typeof route.query.site === 'string'
+const linkedSite = computed(() => ['maintenance-repairs', 'maintenance-todos', 'maintenance-plans', 'maintenance-molds'].includes(String(route.name)) && typeof route.query.site === 'string'
   ? route.query.site : '')
 
 function restoreLinkedSite() {
@@ -90,11 +104,11 @@ watch(() => session.user, user => {
 
 async function chooseSite(site: string) {
   const intent = ++siteSelectionIntent
-  if (route.name === 'maintenance-repairs' && (linkedSite.value || route.query.id || route.query.page) &&
-      (linkedSite.value || session.site) !== site) {
+  if (['maintenance-repairs', 'maintenance-todos', 'maintenance-plans', 'maintenance-molds'].includes(String(route.name)) && (linkedSite.value || route.query.id || route.query.page || route.query.moldKey) &&
+      (linkedSite.value || session.site) && (linkedSite.value || session.site) !== site) {
     pendingSiteNavigation = intent
     try {
-      const result = await router.replace({ query: { ...route.query, site: undefined, id: undefined, page: undefined } })
+      const result = await router.replace({ query: { ...route.query, site: undefined, id: undefined, page: undefined, moldKey: undefined } })
       if (result || intent !== siteSelectionIntent) return
     } finally {
       if (pendingSiteNavigation === intent) pendingSiteNavigation = undefined

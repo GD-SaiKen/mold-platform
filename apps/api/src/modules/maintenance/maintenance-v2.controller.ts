@@ -23,6 +23,7 @@ import { MaintenanceAccessService } from './maintenance-access.service'
 import { MaintenanceCommandService, type OrderCommand } from './maintenance-command.service'
 import { MaintenanceOrderAcceptanceDto, MaintenanceOrderCreateDto, MaintenanceOrderUpdateDto, MaintenanceOrderVersionDto } from './dto/write-order.dto'
 import { OrderResultVo } from './vo/order-result.vo'
+import { MaintenanceWorkService } from './maintenance-work.service'
 
 @ApiTags('生产模具维护 V2')
 @ApiCookieAuth(maintenanceCookie)
@@ -30,7 +31,41 @@ import { OrderResultVo } from './vo/order-result.vo'
 @Controller('maintenance/v2')
 export class MaintenanceV2Controller {
   constructor(private readonly queries: MaintenanceQueryService, private readonly transactions: MaintenanceRepository,
-    private readonly access: MaintenanceAccessService, private readonly commands: MaintenanceCommandService) {}
+    private readonly access: MaintenanceAccessService, private readonly commands: MaintenanceCommandService,
+    private readonly work: MaintenanceWorkService) {}
+
+  @Get('todos')
+  @Header('Cache-Control', 'no-store')
+  @ApiWrappedResponse(MaintenancePageVo)
+  todos(@Req() req: Request, @Query() query: FindMaintenanceOrdersDto) {
+    return this.work.page(maintenanceCookieDigest(req.headers.cookie), query, 'todos')
+  }
+
+  @Get('plans')
+  @Header('Cache-Control', 'no-store')
+  @ApiWrappedResponse(MaintenancePageVo)
+  plans(@Req() req: Request, @Query() query: FindMaintenanceOrdersDto) {
+    return this.work.page(maintenanceCookieDigest(req.headers.cookie), query, 'plans')
+  }
+
+  @Get('molds')
+  @Header('Cache-Control', 'no-store')
+  @ApiWrappedResponse(MaintenancePageVo)
+  molds(@Req() req: Request, @Query() query: FindMaintenanceOrdersDto) {
+    return this.work.page(maintenanceCookieDigest(req.headers.cookie), query, 'molds')
+  }
+
+  @Get('molds/:moldKey/repairs')
+  @Header('Cache-Control', 'no-store')
+  moldHistory(@Req() req: Request, @Param('moldKey') key: string, @Query() query: FindMaintenanceOrdersDto) {
+    return this.work.history(maintenanceCookieDigest(req.headers.cookie), key, query)
+  }
+
+  @Get('personnel-options')
+  @Header('Cache-Control', 'no-store')
+  personnelOptions(@Req() req: Request, @Query() query: FindMaintenanceOrdersDto) {
+    return this.work.personnelOptions(maintenanceCookieDigest(req.headers.cookie), query.site ?? '')
+  }
 
   @Post('repairs')
   @HttpCode(200)

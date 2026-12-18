@@ -23,6 +23,9 @@ export const maintenanceRoutes: RouteRecordRaw[] = [
     children: [
       { path: 'repairs', name: 'maintenance-repairs', component: () => import('@/views/maintenance-repairs/index.vue'),
         meta: { title: '工单台账' } },
+      { path: 'todos', name: 'maintenance-todos', component: () => import('@/views/maintenance-todos/index.vue'), meta: { title: '我的待办' } },
+      { path: 'plans', name: 'maintenance-plans', component: () => import('@/views/maintenance-plans/index.vue'), meta: { title: '修模计划' } },
+      { path: 'molds', name: 'maintenance-molds', component: () => import('@/views/maintenance-molds/index.vue'), meta: { title: '按模追溯' } },
       { path: ':pathMatch(.*)*', redirect: { name: 'maintenance-home' } },
     ],
   },

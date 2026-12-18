@@ -6,6 +6,13 @@
  */
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
 
+export class MaintenanceOrderActionsVo {
+  @ApiProperty() claim!: boolean
+  @ApiProperty() urge!: boolean
+  @ApiProperty() accept!: boolean
+  @ApiProperty() delete!: boolean
+}
+
 class MaintenanceSlaVo {
   @ApiProperty({ type: String, nullable: true }) replyDue!: string | null
   @ApiProperty({ type: Boolean, nullable: true }) replyOk!: boolean | null
@@ -98,6 +105,7 @@ export class MaintenanceOrderVo {
 }
 
 export class MaintenanceOrderDetailVo extends MaintenanceOrderVo {
+  @ApiProperty({ type: MaintenanceOrderActionsVo }) actions!: MaintenanceOrderActionsVo
   @ApiProperty({ type: [MaintenanceLogVo] }) log!: MaintenanceLogVo[]
 }
 

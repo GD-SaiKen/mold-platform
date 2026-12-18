@@ -38,6 +38,11 @@ export interface OrderItem {
 type LogValue = string | number | boolean | null
 
 export interface OrderDetail extends OrderItem {
+  version: number
+  reporterId: string | null
+  repairerId: string | null
+  confirmerId: string | null
+  actions: { claim: boolean; urge: boolean; accept: boolean; delete: boolean }
   reqDate: string | null
   firstReplyDate: string | null
   replyDate: string | null

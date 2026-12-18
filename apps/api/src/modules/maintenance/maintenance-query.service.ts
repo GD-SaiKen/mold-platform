@@ -127,7 +127,15 @@ export class MaintenanceQueryService {
       const order = await queries.detail(access.site, id)
       if (!order) throw new NotFoundException('修模单不存在')
       const [view] = await queries.orderViews([order], access)
-      return { ...view, log: recentLog(order.log) }
+      const closed = ['已结案', '待返修'].includes(view.status)
+      const mine = order.reporterId === access.personnel.id
+        || (!!access.personnel.dept && order.dept === access.personnel.dept) || access.permissions.manage
+      return { ...view, log: recentLog(order.log), actions: {
+        claim: access.permissions.repair && !order.repairer && !closed,
+        urge: mine && !closed,
+        accept: mine && closed && order.acceptResult !== '合格',
+        delete: access.permissions.admin,
+      } }
     })
   }
 

@@ -60,6 +60,22 @@ it('seeds synthetic users in the browser test database', async () => {
         await tx.session.deleteMany({ where: { userId } })
       })
     }
+    for (const project of projects) {
+      for (const role of ['reporter', 'repairer', 'dispatcher', 'planner', 'acceptor', 'reader']) {
+        const username = `e2e-work-${project}-${role}`
+        const id = 'maintenance-' + username
+        const user = await prisma.user.upsert({ where: { username },
+          create: { username, displayName: username, passwordHash }, update: { passwordHash, mustChangePassword: false } })
+        const wr = role === 'reporter' || role === 'acceptor' ? '制工' : role === 'repairer' || role === 'dispatcher' ? '模房' : role === 'planner' ? '计划' : ''
+        const payload = { id, name: username, sites: ['注塑', '压铸'], siteScopeExplicit: true,
+          wr, wrYz: wr, dept: role === 'reader' ? '查阅' : '制造工程', ...(role === 'acceptor' ? { title: '主管' } : {}) }
+        await prisma.maintenanceAccount.upsert({ where: { id }, create: { id, payload }, update: { payload } })
+        await prisma.maintenanceIdentityBatch.upsert({ where: { id },
+          create: { id, approverId: 'browser-fixture', digest: id, result: {} }, update: {} })
+        await prisma.maintenanceIdentity.upsert({ where: { maintenanceAccountId: id },
+          create: { maintenanceAccountId: id, userId: user.id, batchId: id, status: 'BOUND' }, update: { status: 'BOUND' } })
+      }
+    }
     for (const index of Array.from({ length: 44 }, (_, i) => i)) {
       const id = 'e2e-ledger-' + String(index).padStart(2, '0')
       const payload = {
