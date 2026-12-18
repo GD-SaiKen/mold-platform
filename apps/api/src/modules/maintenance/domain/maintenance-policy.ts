@@ -124,16 +124,14 @@ export function capabilitiesOf(u: MaintenancePersonnel, site?: string) {
 
 /**
  * 字段归属：本角色按矩阵可写的字段集合，受节点与本人限制。
- * 授权以人员 ID 为准，历史姓名只在工单没有对应 ID 时保留旧口径。
+ * 授权只按人员 ID；历史姓名仅供显示与归集，不推断人员绑定。
  */
 function identityOf(personnel: MaintenancePersonnel, row: MaintenanceRow) {
   const idMatches = (id: unknown) => typeof id === 'string' && id !== '' && id === personnel.id
-  const nameMatches = (name: unknown) =>
-    typeof name === 'string' && name !== '' && name === personnel.name
   return {
-    isReporter: row.reporterId ? idMatches(row.reporterId) : nameMatches(row.reporter),
-    isRepairer: row.repairerId ? idMatches(row.repairerId) : nameMatches(row.repairer),
-    isConfirmer: row.confirmerId ? idMatches(row.confirmerId) : nameMatches(row.confirmer),
+    isReporter: idMatches(row.reporterId),
+    isRepairer: idMatches(row.repairerId),
+    isConfirmer: idMatches(row.confirmerId),
   }
 }
 
@@ -159,21 +157,21 @@ export function canWriteField(personnel: MaintenancePersonnel, access: Maintenan
   if (!own.includes(field)) return false
   if (personnel.wr || personnel.wrYz !== undefined) return true
   if (WR_STRICT || !row) return false
-  if (role === '模房') return row.repairerId ? row.repairerId === personnel.id
-    : row.repairer === personnel.name || (!row.repairer && field === 'repairer')
-  if (role === '制工') return row.reporterId ? row.reporterId === personnel.id
-    : row.reporter === personnel.name || (!row.reporter && field === 'dept')
+  if (role === '模房') return identityOf(personnel, row).isRepairer
+    || (!row.repairer && field === 'repairer')
+  if (role === '制工') return identityOf(personnel, row).isReporter
+    || (!row.reporter && field === 'dept')
   return false
 }
 
 /**
- * 字段授权：按人员 ID、角色和厂区核验节点与字段，规则与旧版 repairPerm 逐项一致。
- * 人员 ID 优先；工单未带对应人员 ID 时沿用历史姓名（既有归集）。
+ * 字段授权：按人员 ID、角色和厂区核验节点与字段。
+ * 无对应人员 ID 时不授予本人权限，独立角色和部门权限不受影响。
  * @param access - 当前访问上下文（人员、厂区、权限）
  * @param row - 兼容旧快照的工单行
  * @returns fields 可写字段、status 派生状态、role 角色文案
  */
-export function policyFor(access: MaintenanceAccess, row: MaintenanceRow) {
+export function policyFor(access: MaintenanceAccess, row: MaintenanceRow): MaintenancePolicy {
   const personnel = access.personnel
   const site = siteOf(row)
   const caps = access.permissions
@@ -243,15 +241,23 @@ export function policyFor(access: MaintenanceAccess, row: MaintenanceRow) {
           : isReporter ? '报修人'
             : sameDept ? '同部门同事' : '查看'
   const shownRole = (role === '查看' && f.size) ? (wrName || '相关人') + '填单' : role
-  return { fields: Array.from(f), status: st, role: shownRole, dept: personnel.dept || '', caps }
+  return { fields: Array.from(f), actions: [], status: st, role: shownRole, dept: personnel.dept || '', caps }
+}
+
+/** 共享策略契约；动作执行器由后续写入任务实现。 */
+export type MaintenancePolicy = {
+  fields: string[]
+  actions: string[]
+  status: string
+  role: string
+  dept: string
+  caps: ReturnType<typeof capabilitiesOf>
 }
 
 /** 旧版 repairView 使用的字段集合签名，供 CJS 注入时保持输出一致。 */
 export type MaintenancePolicyFunctions = {
   statusOf: (row: MaintenanceRow) => string
-  policyFor: (access: MaintenanceAccess, row: MaintenanceRow) => {
-    fields: string[]; status: string; role: string; dept?: string; caps?: unknown
-  }
+  policyFor: (access: MaintenanceAccess, row: MaintenanceRow) => MaintenancePolicy
   capabilitiesOf: (personnel: MaintenancePersonnel, site?: string) => {
     dept: string; report: boolean; repair: boolean; confirm: boolean; manage: boolean; admin: boolean
   }

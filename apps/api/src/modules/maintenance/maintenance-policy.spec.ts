@@ -108,8 +108,8 @@ it('siteFieldMatrix', () => {
   const named = access({ id: 'u-rep', name: '报修甲', dept: '生产', wr: '制工', admin: false,
     repairLeader: false }, '注塑')
   expect(policyFor(named, { id: 'r-old', site: '注塑', reporter: '报修甲', dept: '生产' }).fields)
-    .toEqual(['partNo', 'partName', 'abnormalType', 'defect', 'remark', 'no', 'moldNo', 'openDate', 'cause',
-      'action', 'reporter', 'dept'])
+    .toEqual(['no', 'moldNo', 'openDate', 'partNo', 'partName', 'abnormalType', 'cause', 'action', 'remark',
+      'defect', 'reporter', 'dept'])
   // 工单带人员 ID 时以 ID 为准：同名但 ID 属于他人，不再按姓名授权
   expect(policyFor(access({ id: 'u-rep', name: '报修甲', dept: '其他部门', wr: '制工', admin: false,
     repairLeader: false }, '注塑'), { id: 'r-old', site: '注塑', reporterId: 'u-other', reporter: '报修甲',
@@ -150,7 +150,7 @@ it('siteFieldMatrix', () => {
       'defect', 'reporter', 'dept', 'trialDate', 'confirmDate', 'result'])
 })
 
-it('旧版 repairView 与提取后的策略一致', () => {
+it('未注入原 CJS 在人员 ID 与姓名一致时保持字段兼容', () => {
   const users: MaintenancePersonnel[] = [
     admin, lead, planUser, worker, repairTeam,
     { id: 'u-zg2', name: '制工乙', dept: '制造工程', wr: '制工', admin: false, repairLeader: false },
@@ -178,7 +178,8 @@ it('旧版 repairView 与提取后的策略一致', () => {
     { id: 'r8', site: '注塑', reporterId: 'u-rep', reporter: '报修甲', dept: '生产', repairerId: 'u-mf',
       repairer: '模房甲', confirmDate: '2026-12-06' },
   ]
-  const rules = createMaintenanceRules({ users }, '2026-12-17')
+  const { createMaintenanceRules: createLegacyRules } = require('./maintenance-rules.cjs')
+  const rules = createLegacyRules({ users }, '2026-12-17')
   for (const row of rows) {
     for (const personnel of users) {
       const legacy = rules.repairView(personnel, row)
@@ -189,13 +190,13 @@ it('旧版 repairView 与提取后的策略一致', () => {
   }
 })
 
-it('无人员 ID 的旧单沿用历史姓名，带 ID 的工单以 ID 为准', () => {
+it('历史姓名不授予本人权限，匹配人员 ID 才授予本人权限', () => {
   const aged: MaintenancePersonnel = { id: 'u-rep', name: '报修甲', dept: '生产', wr: '制工', admin: false,
     repairLeader: false }
-  // 旧版姓名匹配为此单报修人授权
+  // 无 ID 只保留独立角色权限，与旧 CJS 姓名授权有意不同
   expect(policyFor(access(aged, '注塑'), { id: 'r-legacy', site: '注塑', reporter: '报修甲', dept: '生产' }).fields)
-    .toEqual(['partNo', 'partName', 'abnormalType', 'defect', 'remark', 'no', 'moldNo', 'openDate', 'cause',
-      'action', 'reporter', 'dept'])
+    .toEqual(['no', 'moldNo', 'openDate', 'partNo', 'partName', 'abnormalType', 'cause', 'action', 'remark',
+      'defect', 'reporter', 'dept'])
   // 同一历史姓名但人员 ID 归属他人：姓名不再授权
   expect(policyFor(access(aged, '注塑'), { id: 'r-id', site: '注塑', reporterId: 'u-other', reporter: '报修甲',
     dept: '生产' }).fields)
@@ -206,6 +207,25 @@ it('无人员 ID 的旧单沿用历史姓名，带 ID 的工单以 ID 为准', (
     dept: '生产' }).fields)
     .toEqual(['partNo', 'partName', 'abnormalType', 'defect', 'remark', 'no', 'moldNo', 'openDate', 'cause',
       'action', 'reporter', 'dept'])
+})
+
+it('同名不同 ID 或无 ID 的维修人不能获得本人节点字段', () => {
+  for (const repairerId of [undefined, '', 'other-person']) {
+    const row: MaintenanceRow = { id: 'r-identity', site: '注塑', repairer: repairTeam.name }
+    if (repairerId !== undefined) row.repairerId = repairerId
+    const policy = policyFor(access(repairTeam, '注塑'), row)
+    expect(policy.fields).toEqual([])
+    expect(policy.role).not.toBe('维修人')
+  }
+  const own = policyFor(access(repairTeam, '注塑'), {
+    id: 'r-own', site: '注塑', repairerId: repairTeam.id, repairer: '历史旧姓名',
+  })
+  expect(own.fields).toEqual(['replyDate', 'arriveDate'])
+  expect(own.role).toBe('维修人')
+})
+
+it('策略明确返回 actions 数组契约', () => {
+  expect(policyFor(access(admin, '注塑'), { id: 'r-actions' })).toHaveProperty('actions', [])
 })
 
 it('通过 handleMaintenance 参数注入 TypeScript 规则，旧页输出不变', async () => {
