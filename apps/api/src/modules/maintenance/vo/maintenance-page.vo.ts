@@ -29,7 +29,15 @@ class MaintenanceJudgeVo {
   @ApiProperty() jump!: boolean
 }
 
+class MaintenanceLogChangeVo {
+  @ApiProperty() field!: string
+  @ApiPropertyOptional({ nullable: true }) from?: string | number | boolean | null
+  @ApiPropertyOptional({ nullable: true }) to?: string | number | boolean | null
+}
+
 class MaintenanceLogVo {
+  @ApiPropertyOptional() actorId?: string
+  @ApiPropertyOptional({ type: [MaintenanceLogChangeVo] }) changes?: MaintenanceLogChangeVo[]
   @ApiPropertyOptional() at?: string
   @ApiPropertyOptional() by?: string
   @ApiPropertyOptional() action?: string

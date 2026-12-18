@@ -94,6 +94,12 @@ function recentLog(log: MaintenanceRow['log']): MaintenanceOrderDetailVo['log'] 
     return [{
       at: text(entry.at) || undefined, by: text(entry.by) || undefined, action: text(entry.action) || undefined,
       field: text(entry.field) || undefined, label: text(entry.label) || undefined,
+      actorId: text(entry.actorId) || undefined,
+      changes: Array.isArray(entry.changes) ? entry.changes.flatMap(change => {
+        if (!change || typeof change !== 'object' || Array.isArray(change)) return []
+        const item = change as Record<string, unknown>
+        return text(item.field) ? [{ field: text(item.field), from: logScalar(item.from), to: logScalar(item.to) }] : []
+      }) : undefined,
       from: logScalar(entry.from), to: logScalar(entry.to),
     }]
   })

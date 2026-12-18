@@ -135,6 +135,30 @@ describe.skipIf(!url)('统一维护写入', () => {
     expect((await prisma.maintenanceOrder.findUniqueOrThrow({ where: { id } })).version).toBe(6)
   })
 
+  it('错误方法和缺ID不能选择或修改任何工单', async () => {
+    const before = await prisma.maintenanceOrder.findMany({ orderBy: { id: 'asc' } })
+    for (const method of ['put', 'delete'] as const) {
+      const root = await client[method]('/api/maintenance/repairs').set('Origin', origin).send({ site: '注塑', remark: '不可写' })
+      expect([404, 405]).toContain(root.status)
+      for (const action of ['claim', 'urge', 'accept']) {
+        const result = await client[method]('/api/maintenance/repairs/' + orderId + '/' + action).set('Origin', origin)
+          .send({ site: '注塑', result: '合格' })
+        expect([404, 405]).toContain(result.status)
+      }
+    }
+    await client.post('/api/maintenance/repairs/' + orderId).set('Origin', origin).send({ site: '注塑' }).expect(405)
+    expect(await prisma.maintenanceOrder.findMany({ orderBy: { id: 'asc' } })).toEqual(before)
+  })
+
+  it('V2详情保留命令审计身份与前后值', async () => {
+    const stored = await prisma.maintenanceOrder.findUniqueOrThrow({ where: { id: orderId } })
+    await client.patch('/api/maintenance/v2/repairs/' + orderId).set('Origin', origin)
+      .send({ site: '注塑', version: stored.version, remark: '审计契约' }).expect(200)
+    const detail = await client.get('/api/maintenance/v2/repairs/' + orderId).query({ site: '注塑' }).expect(200)
+    expect(detail.body.data.log[0]).toMatchObject({ actorId: accountId, action: 'update',
+      changes: expect.arrayContaining([{ field: 'remark', from: '兼容旧页', to: '审计契约' }]) })
+  })
+
   it('同名不同ID不获得本人权限，普通角色不能改派或伪造报修身份', async () => {
     const account = await prisma.maintenanceAccount.findUniqueOrThrow({ where: { id: accountId } })
     const id = prefix + 'same-name'

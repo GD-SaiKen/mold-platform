@@ -153,6 +153,9 @@ export class MaintenanceService {
       }
       if (orderWriting) {
         try {
+          const validMethod = orderMatch![2] ? request.method === 'POST'
+            : orderMatch![1] ? ['PUT', 'DELETE'].includes(request.method) : request.method === 'POST'
+          if (!validMethod) return legacyJson(405, { error: '请求方法不受支持' })
           const person = next.users.find(p => p.id === (identity?.id ?? next.sessions[digest]?.userId))
           if (!person) return legacyJson(401, { error: '未登录' })
           const site = String(request.body.site || url.searchParams.get('site') || '')

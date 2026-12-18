@@ -26,6 +26,7 @@ export class MaintenanceCommandService {
   constructor(private readonly orders: MaintenanceOrderRepository) {}
   async execute(tx: Prisma.TransactionClient, access: MaintenanceAccess, command: OrderCommand): Promise<OrderResult> {
     const { kind, body } = command
+    if (kind !== 'create' && (!command.id || !/^[\w-]+$/.test(command.id))) throw new NotFoundException('修模单不存在')
     if (!body || typeof body !== 'object' || Array.isArray(body)) invalid('请求体须是JSON对象')
     if (body.site !== undefined && (typeof body.site !== 'string' || body.site !== access.site)) invalid('厂区参数无效')
     const version = body.version

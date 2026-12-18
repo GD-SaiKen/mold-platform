@@ -994,7 +994,7 @@ function savePlanDate(id, field, v, version) {
   api('/api/repairs/' + id, { method: 'PUT', body: b }).then(function () {
     toast('企划要求完成日已保存' + (v ? '：' + v : '（已清空）'));
     loadWeekPlan();
-  }).catch(function (e) { toast(e.message, true); loadWeekPlan(); });
+  }).catch(function (e) { toast(e.message + '；已保留输入，请确认后手动刷新', true); });
 }
 /* 行内保存修模顺序（原表 L 列一格）：「特急」→ priority=特急；数字 → priority=普通 + queueNo=数字；清空 → 都清 */
 function savePlanSeq(id, v, version) {
@@ -1002,7 +1002,7 @@ function savePlanSeq(id, v, version) {
   api('/api/repairs/' + id, { method: 'PUT', body: b }).then(function () {
     toast('修模顺序已保存' + (v ? '：' + v : '（已清空）'));
     loadWeekPlan();
-  }).catch(function (e) { toast(e.message, true); loadWeekPlan(); });
+  }).catch(function (e) { toast(e.message + '；已保留输入，请确认后手动刷新', true); });
 }
 /* 行内保存模具状态（原表红色 R 列「模具报试 OK-NG」，下标制工）：只有 OK / NG / 空白 三种。
    填 OK/NG 会联动流程状态（OK→已结案、NG→待返修），该行可能随即移出「仅看在修」筛选 */
@@ -1010,7 +1010,7 @@ function savePlanResult(id, v, version) {
   api('/api/repairs/' + id, { method: 'PUT', body: { result: v || '', version: version } }).then(function () {
     toast('模具状态已保存' + (v ? '：' + v + '，流程状态已联动' : '：空白'));
     loadWeekPlan();
-  }).catch(function (e) { toast(e.message, true); loadWeekPlan(); });
+  }).catch(function (e) { toast(e.message + '；已保留输入，请确认后手动刷新', true); });
 }
 function renderWeek() {
   var j = WK.data; if (!j || !$('#wkBody')) return;

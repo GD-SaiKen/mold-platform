@@ -10,6 +10,27 @@ function extract(name: string) {
 }
 
 describe('随包旧页按单命令', () => {
+  for (const name of ['savePlanDate', 'savePlanSeq', 'savePlanResult']) {
+    for (const status of [409, undefined]) {
+      it(name + '失败保留行内草稿与旧版本，不自动刷新 ' + status, async () => {
+        let reloads = 0
+        let sent: Record<string, unknown> | undefined
+        const messages: string[] = []
+        const context = vm.createContext({ loadWeekPlan: () => reloads++, toast: (message: string) => messages.push(message),
+          api: (_path: string, options: { body: Record<string, unknown> }) => {
+            sent = options.body
+            return Promise.reject(Object.assign(new Error('写入结果未知'), { status }))
+          } })
+        // 行内函数之间有注释，不执行后续渲染函数。
+        vm.runInContext(extract(name).split('\n/*')[0], context)
+        vm.runInContext(name === 'savePlanDate' ? "savePlanDate('r','reqDate','2026-12-20',3)" : name + "('r','1',3)", context)
+        await new Promise(resolve => setTimeout(resolve, 0))
+        expect(sent?.version).toBe(3)
+        expect(reloads).toBe(0)
+        expect(messages.join('')).toContain('刷新')
+      })
+    }
+  }
   it('新旧日志展示前后值，输出仍经HTML转义', () => {
     const context = vm.createContext({})
     vm.runInContext(extract('maintenanceLogText'), context)
